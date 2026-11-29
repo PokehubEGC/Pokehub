@@ -1,6 +1,11 @@
+from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
 import pytest
 
 from app.features.elasticsearch.services import ElasticsearchService
+from app.features.elasticsearch.utils import index_dataset
 
 pytestmark = pytest.mark.unit
 
@@ -83,3 +88,78 @@ def test_authors_filter_term():
     filter_clause = {"term": {"authors_is_anonymous": False}}
 
     assert filter_clause["term"]["authors_is_anonymous"] is False
+
+
+def test_author_filter_builds_nested_query_for_name_affiliation_and_orcid():
+    clause = ElasticsearchService._author_filter("https://orcid.org/0000-0001-2345-6789")
+
+    assert clause["nested"]["path"] == "authors"
+    should = clause["nested"]["query"]["bool"]["should"]
+    assert {
+        "match": {"authors.name": {"query": "https://orcid.org/0000-0001-2345-6789", "fuzziness": "AUTO"}}
+    } in should
+    assert {
+        "match": {"authors.affiliation": {"query": "https://orcid.org/0000-0001-2345-6789", "fuzziness": "AUTO"}}
+    } in should
+    assert {"term": {"authors.orcid": {"value": "0000-0001-2345-6789", "case_insensitive": True}}} in should
+    assert {"wildcard": {"authors.orcid": {"value": "*0000-0001-2345-6789*", "case_insensitive": True}}} in should
+
+
+def test_index_dataset_uses_ds_metrics_fallback_when_hubfile_metrics_absent(monkeypatch):
+    import sys
+
+    mock_search = MagicMock()
+    monkeypatch.setattr("app.features.elasticsearch.services.ElasticsearchService", lambda: mock_search)
+
+    fake_hubfile_query = MagicMock()
+    fake_hubfile_query.filter_by.return_value.all.return_value = []
+    fake_hubfile_cls = SimpleNamespace(query=fake_hubfile_query)
+
+    fake_hubfile_metrics_cls = SimpleNamespace(query=MagicMock())
+    fake_rating_repo = MagicMock()
+    fake_rating_repo.return_value.counts_for.return_value = {"likes": 3, "dislikes": 1}
+
+    monkeypatch.setitem(sys.modules, "app.features.hubfile.models", SimpleNamespace(Hubfile=fake_hubfile_cls))
+    monkeypatch.setitem(
+        sys.modules, "app.features.factlabel.models", SimpleNamespace(HubfileMetrics=fake_hubfile_metrics_cls)
+    )
+    monkeypatch.setitem(
+        sys.modules, "app.features.rating.repositories", SimpleNamespace(DatasetRatingRepository=fake_rating_repo)
+    )
+
+    author = SimpleNamespace(name="Alice", affiliation="US", orcid="0000-0001-2345-6789")
+    ds_metrics = SimpleNamespace(number_of_features=42, number_of_models=4)
+    meta = SimpleNamespace(
+        title="Dataset A",
+        description="Desc",
+        publication_doi=None,
+        dataset_doi="10.1234/ds1",
+        authors=[author],
+        dataset_anonymous=False,
+        tags="uvl, spl, ",
+        publication_type=SimpleNamespace(value="article"),
+        ds_metrics=ds_metrics,
+    )
+    dataset = SimpleNamespace(
+        id=7,
+        ds_meta_data=meta,
+        created_at=datetime(2025, 5, 1, 10, 0),
+        get_uvlhub_doi=lambda: "http://localhost/doi/10.1234/ds1/",
+        get_cleaned_publication_type=lambda: "Journal Article",
+        get_file_total_size=lambda: 2048,
+        get_files_count=lambda: 4,
+        get_download_count=lambda: 10,
+        get_view_count=lambda: 20,
+        version_root=lambda: SimpleNamespace(id=7),
+    )
+
+    index_dataset(dataset)
+
+    mock_search.index_document.assert_called_once()
+    doc = mock_search.index_document.call_args.kwargs["data"]
+    assert doc["number_of_features"] == 42
+    assert doc["number_of_models"] == 4
+    assert doc["tags"] == ["uvl", "spl"]
+    assert doc["authors"] == [{"name": "Alice", "affiliation": "US", "orcid": "0000-0001-2345-6789"}]
+    assert "0000-0001-2345-6789" in doc["content"]
+    assert "US" in doc["content"]

@@ -77,6 +77,15 @@ class ElasticsearchService:
                             "type": {"type": "keyword"},
                             "title": {"type": "text", "analyzer": "custom_text_analyzer"},
                             "filename": {"type": "text", "analyzer": "custom_filename_analyzer"},
+                            "publication_type": {
+                                "type": "text",
+                                "fields": {"keyword": {"type": "keyword"}},
+                            },
+                            "tags": {
+                                "type": "text",
+                                "analyzer": "custom_text_analyzer",
+                                "fields": {"keyword": {"type": "keyword"}},
+                            },
                             "created_at": {"type": "date"},
                             "doi": {"type": "keyword"},
                             "authors": {
@@ -158,6 +167,7 @@ class ElasticsearchService:
         publication_type=None,
         sorting="newest",
         tags=None,
+        author=None,
         date_from=None,
         date_to=None,
         features_min=None,
@@ -194,8 +204,26 @@ class ElasticsearchService:
             if publication_type:
                 filter_clauses.append({"term": {"publication_type.keyword": publication_type}})
 
+            if isinstance(tags, str):
+                tags = [t.strip() for t in tags.split(",") if t.strip()]
+
             if tags:
-                filter_clauses.append({"terms": {"tags.keyword": tags}})
+                clean_tags = [t.strip() for t in tags if isinstance(t, str) and t.strip()]
+                if clean_tags:
+                    filter_clauses.append(
+                        {
+                            "bool": {
+                                "should": [
+                                    {"term": {"tags.keyword": {"value": tag, "case_insensitive": True}}}
+                                    for tag in clean_tags
+                                ],
+                                "minimum_should_match": 1,
+                            }
+                        }
+                    )
+
+            if author and isinstance(author, str) and author.strip():
+                filter_clauses.append(self._author_filter(author.strip()))
 
             if date_from or date_to:
                 filter_clauses.extend(self._date_range_filter(date_from, date_to))
@@ -256,6 +284,38 @@ class ElasticsearchService:
         except Exception as e:
             logger.error("Search failed: %s", e)
             raise
+
+    @staticmethod
+    def _author_filter(author: str) -> dict:
+        orcid_candidate = author
+        for prefix in ("https://orcid.org/", "http://orcid.org/"):
+            if orcid_candidate.lower().startswith(prefix):
+                orcid_candidate = orcid_candidate[len(prefix) :].strip()
+                break
+
+        return {
+            "nested": {
+                "path": "authors",
+                "query": {
+                    "bool": {
+                        "should": [
+                            {"match": {"authors.name": {"query": author, "fuzziness": "AUTO"}}},
+                            {"match": {"authors.affiliation": {"query": author, "fuzziness": "AUTO"}}},
+                            {"term": {"authors.orcid": {"value": orcid_candidate, "case_insensitive": True}}},
+                            {
+                                "wildcard": {
+                                    "authors.orcid": {
+                                        "value": f"*{orcid_candidate}*",
+                                        "case_insensitive": True,
+                                    }
+                                }
+                            },
+                        ],
+                        "minimum_should_match": 1,
+                    }
+                },
+            }
+        }
 
     @staticmethod
     def _date_range_filter(date_from, date_to):

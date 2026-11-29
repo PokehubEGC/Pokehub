@@ -159,7 +159,11 @@
                     <label class="form-label fs-7 fw-bold text-muted text-uppercase mb-2">Tags</label>
                     <div class="d-flex flex-wrap gap-1">
                         {% for tag in dataset.ds_meta_data.tags.split(',') %}
-                            <span class="badge badge-light fw-normal">{{ tag.strip() }}</span>
+                            {% set clean_tag = tag.strip() %}
+                            {% if clean_tag %}
+                            <a href="{{ url_for('explore.index', tags=clean_tag) }}"
+                               class="badge badge-light fw-normal text-decoration-none">{{ clean_tag }}</a>
+                            {% endif %}
                         {% endfor %}
                     </div>
                 </div>

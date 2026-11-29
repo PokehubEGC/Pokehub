@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from flask import jsonify, render_template, request
 
 from app.features.dataset.models import PublicationType
@@ -9,9 +11,11 @@ def index():
     # value -> used by the filter (Enum.value, e.g. "conferencepaper")
     # label -> shown in the select (pretty, e.g. "Conference Paper")
     publication_type_choices = [(pt.value, pt.name.replace("_", " ").title()) for pt in PublicationType]
+    available_years = list(range(datetime.now().year, 2016, -1))
     return render_template(
         "explore/index.html",
         publication_type_choices=publication_type_choices,
+        available_years=available_years,
     )
 
 
@@ -39,14 +43,12 @@ def api_search():
     query = request.args.get("q", "")
     publication_type = request.args.get("publication_type")
     sorting = request.args.get("sorting", "newest")
-    tags = request.args.get("tags")
+    raw_tags = request.args.getlist("tags")
+    author = request.args.get("author", "").strip() or None
     date_from = request.args.get("date_from")
     date_to = request.args.get("date_to")
     year = request.args.get("year")
     only_with_authors = request.args.get("only_with_authors")
-
-    page = int(request.args.get("page", 1))
-    size = int(request.args.get("size", 10))
 
     # Parse integer ranges - parse each individually
     def parse_int_or_none(value):
@@ -56,6 +58,9 @@ def api_search():
             except ValueError:
                 return None
         return None
+
+    page = max(1, parse_int_or_none(request.args.get("page")) or 1)
+    size = max(1, parse_int_or_none(request.args.get("size")) or 10)
 
     features_min = parse_int_or_none(request.args.get("features_min"))
     features_max = parse_int_or_none(request.args.get("features_max"))
@@ -70,13 +75,14 @@ def api_search():
 
     only_with_authors = only_with_authors == "true"
 
-    tags_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else []
+    tags_list = [t.strip() for raw in raw_tags for t in raw.split(",") if t.strip()]
 
     results, total = search_service.search(
         query=query,
         publication_type=publication_type,
         sorting=sorting,
         tags=tags_list,
+        author=author,
         date_from=date_from,
         date_to=date_to,
         features_min=features_min,
