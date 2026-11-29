@@ -1,0 +1,60 @@
+{
+  "tags": {
+    "reglamento": "VGC 2024 Reg G",
+    "generacion": 9,
+    "monotype": false,
+    "modalidad": "Dobles"
+  },
+  "equipo": [
+    {
+      "nombre": "Incineroar",
+      "mote": "Tigre",
+      "tipo1": "Fuego",
+      "tipo2": "Siniestro",
+      "genero": true,
+      "naturaleza": "Firme",
+      "habilidad": "Intimidación",
+      "nivel": 50,
+      "movimientos": [
+        "Sorpresa",
+        "Envite Ígneo",
+        "Última Palabra",
+        "Desarme"
+      ],
+      "objeto": "Gafas Protectoras",
+      "tera-type": "Fantasma",
+      "shiny": false,
+      "vida": 201,
+      "ataque": 154,
+      "ataque_esp": 90,
+      "defensa": 122,
+      "defensa_esp": 132,
+      "velocidad": 81
+    },
+    {
+      "nombre": "Flutter Mane",
+      "mote": null,
+      "tipo1": "Fantasma",
+      "tipo2": "Hada",
+      "genero": null,
+      "naturaleza": "Miedosa",
+      "habilidad": "Paleosíntesis",
+      "nivel": 50,
+      "movimientos": [
+        "Fuerza Lunar",
+        "Bola Sombra",
+        "Brillo Mágico",
+        "Protección"
+      ],
+      "objeto": "Energía Potenciadora",
+      "tera-type": "Hada",
+      "shiny": true,
+      "vida": 131,
+      "ataque": 67,
+      "ataque_esp": 187,
+      "defensa": 75,
+      "defensa_esp": 155,
+      "velocidad": 205
+    }
+  ]
+}

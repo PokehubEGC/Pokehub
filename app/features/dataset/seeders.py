@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from splent_framework.seeders.BaseSeeder import BaseSeeder
 
 from app.features.auth.models import User
-from app.features.dataset.models import Author, DataSet, DSMetaData, DSMetrics, PublicationType
+from app.features.dataset.models import Author, DSMetaData, DSMetrics, PublicationType, UVLDataset
 from app.features.featuremodel.models import FeatureModel
 from app.features.hubfile.models import Hubfile
 
@@ -54,9 +54,9 @@ class DataSetSeeder(BaseSeeder):
         ]
         self.seed(authors)
 
-        # Create DataSet instances
+        # Create UVLDataset instances
         datasets = [
-            DataSet(
+            UVLDataset(
                 user_id=user1.id if i % 2 == 0 else user2.id,
                 ds_meta_data_id=seeded_ds_meta_data[i].id,
                 feature_model_count=3,

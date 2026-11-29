@@ -1,0 +1,175 @@
+import io
+import json
+import zipfile
+from unittest.mock import patch
+
+import pytest
+
+from app.features.pokehub import routes as pokehub_routes
+
+pytestmark = pytest.mark.integration
+
+
+def _login(test_client):
+    test_client.post("/login", data=dict(email="test@example.com", password="test1234"), follow_redirects=True)
+
+
+def _valid_team_bytes() -> bytes:
+    payload = {
+        "tags": {
+            "reglamento": "VGC 2024 Reg G",
+            "generacion": 9,
+            "monotype": False,
+            "modalidad": "Dobles",
+        },
+        "equipo": [
+            {
+                "nombre": "Incineroar",
+                "mote": "Tigre",
+                "tipo1": "Fuego",
+                "tipo2": "Siniestro",
+                "genero": True,
+                "naturaleza": "Firme",
+                "habilidad": "Intimidación",
+                "nivel": 50,
+                "movimientos": ["Sorpresa", "Envite Ígneo", "Última Palabra", "Desarme"],
+                "objeto": "Gafas Protectoras",
+                "tera-type": "Fantasma",
+                "shiny": False,
+                "vida": 201,
+                "ataque": 154,
+                "ataque_esp": 90,
+                "defensa": 122,
+                "defensa_esp": 132,
+                "velocidad": 81,
+            }
+        ],
+    }
+    return json.dumps(payload).encode("utf-8")
+
+
+def test_pokehub_index_removed_and_upload_page_renders(test_client):
+    assert test_client.get("/pokehub").status_code == 404
+
+    _login(test_client)
+    resp = test_client.get("/pokehub/upload")
+    assert resp.status_code == 200
+    assert b"Upload Pok\xc3\xa9hub JSON files" in resp.data
+    assert b".json,.zip" in resp.data
+    test_client.get("/logout", follow_redirects=True)
+
+
+def test_pokehub_check_json_endpoint_validates_strictly(test_client):
+    valid_resp = test_client.post(
+        "/pokehub/check_json",
+        data={"file": (io.BytesIO(_valid_team_bytes()), "team.json")},
+        content_type="multipart/form-data",
+    )
+    assert valid_resp.status_code == 200
+    body = valid_resp.get_json()
+    assert body["valid"] is True
+    assert body["pokemon_count"] == 1
+
+    invalid_resp = test_client.post(
+        "/pokehub/check_json",
+        json={"tags": {"reglamento": "VGC", "monotype": "not_bool", "modalidad": "Dobles"}, "equipo": []},
+    )
+    assert invalid_resp.status_code == 400
+    assert invalid_resp.get_json()["valid"] is False
+
+
+def test_hubfile_upload_validates_pokehub_json_and_rejects_invalid(test_client):
+    _login(test_client)
+
+    bad_resp = test_client.post(
+        "/hubfile/upload",
+        data={
+            "uuid": "11111111-1111-1111-1111-111111111111",
+            "file": (io.BytesIO(b'{"tags": {}, "equipo": []}'), "bad.json"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert bad_resp.status_code == 400
+    assert "tags" in bad_resp.get_json()["message"]
+
+    good_resp = test_client.post(
+        "/hubfile/upload",
+        data={
+            "uuid": "22222222-2222-2222-2222-222222222222",
+            "file": (io.BytesIO(_valid_team_bytes()), "good_team.json"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert good_resp.status_code == 200
+    assert "JSON uploaded successfully" in good_resp.get_json()["message"]
+    test_client.get("/logout", follow_redirects=True)
+
+
+def test_pokehub_end_to_end_upload_view_download_and_zenodo_sync(test_client, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    _login(test_client)
+
+    # 1. Stage a valid Pokémon team JSON via /hubfile/upload
+    stage_resp = test_client.post(
+        "/hubfile/upload",
+        data={
+            "uuid": "33333333-3333-3333-3333-333333333333",
+            "file": (io.BytesIO(_valid_team_bytes()), "vgc_reg_g.json"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert stage_resp.status_code == 200
+
+    # 2. Create and synchronize the Pokéhub dataset via /pokehub/upload (mocking Zenodo & ES)
+    with (
+        patch.object(pokehub_routes.zenodo_service, "create_new_deposition", return_value={"id": 701}),
+        patch.object(pokehub_routes.zenodo_service, "upload_zip", return_value={}),
+        patch.object(pokehub_routes.zenodo_service, "publish_deposition", return_value=None),
+        patch.object(pokehub_routes.zenodo_service, "get_doi", return_value="10.5072/pokehub.701"),
+        patch.object(pokehub_routes.zenodo_service, "get_concept_doi", return_value="10.5072/pokehub.700"),
+        patch("app.features.pokehub.routes.IndexingService"),
+    ):
+        create_resp = test_client.post(
+            "/pokehub/upload",
+            data={
+                "title": "Pokéhub VGC 2024 Dataset",
+                "description": "Competitive doubles team with Incineroar",
+                "publication_type": "datamanagementplan",
+                "publication_doi": "",
+                "dataset_type": "zenodo",
+                "dataset_kind": "pokehub",
+                "tags[]": "vgc",
+                "authors[0][name]": "Ash Ketchum",
+                "authors[0][affiliation]": "Pallet Town",
+                "authors[0][orcid]": "",
+            },
+        )
+
+    assert create_resp.status_code == 200
+    created_body = create_resp.get_json()
+    assert created_body["doi"] == "10.5072/pokehub.701"
+    dataset_id = created_body["dataset_id"]
+
+    # 3. View public DOI page and verify Pokéhub workbench template is rendered
+    doi_resp = test_client.get("/doi/10.5072/pokehub.701/")
+    assert doi_resp.status_code == 200
+    assert b"Pok\xc3\xa9hub VGC 2024 Dataset" in doi_resp.data
+    assert b"pokehub-workbench-panel" in doi_resp.data
+    assert b"vgc_reg_g.json" in doi_resp.data
+
+    # 4. Workbench content endpoint returns parsed pokehub_data
+    dataset = pokehub_routes.dataset_service.get_by_id(dataset_id)
+    hubfile = dataset.files()[0]
+    wb_resp = test_client.get(f"/hubfiles/{hubfile.id}/workbench-content")
+    assert wb_resp.status_code == 200
+    wb_json = wb_resp.get_json()
+    assert wb_json["pokehub_data"]["tags"]["reglamento"] == "VGC 2024 Reg G"
+    assert wb_json["pokehub_data"]["equipo"][0]["nombre"] == "Incineroar"
+
+    # 5. Download dataset ZIP and verify json/vgc_reg_g.json is inside
+    dl_resp = test_client.get(f"/datasets/download/{dataset_id}")
+    assert dl_resp.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(dl_resp.data), "r") as zf:
+        assert "json/vgc_reg_g.json" in set(zf.namelist())
+
+    test_client.get("/logout", follow_redirects=True)

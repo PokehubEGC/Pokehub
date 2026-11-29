@@ -41,14 +41,19 @@ class HubfileService(BaseService):
 
         hubfile_user = self.get_owner_user_by_hubfile(hubfile)
         hubfile_dataset = self.get_dataset_by_hubfile(hubfile)
-        working_dir = os.getenv("WORKING_DIR")
+        working_dir = os.getenv("WORKING_DIR", "")
+        subdir = (
+            hubfile_dataset.storage_subdirectory()
+            if hubfile_dataset is not None and hasattr(hubfile_dataset, "storage_subdirectory")
+            else ("json" if (hubfile.name and hubfile.name.lower().endswith(".json")) else "uvl")
+        )
 
         path = os.path.join(
             working_dir,
             "uploads",
             f"user_{hubfile_user.id}",
             f"dataset_{hubfile_dataset.id}",
-            "uvl",
+            subdir,
             *(hubfile.directory_path.split("/") if hubfile.directory_path else ()),
             hubfile.name,
         )
@@ -59,7 +64,7 @@ class HubfileService(BaseService):
         return self.repository.get_by_ids(ids)
 
     def create_from_file(
-        self, feature_model_id: int, dataset_id: int, filepath: str, directory_path: str = ""
+        self, feature_model_id: int | None, dataset_id: int, filepath: str, directory_path: str = ""
     ) -> Hubfile:
         """Create a Hubfile from a .uvl file already placed in the destination directory.
 
@@ -233,11 +238,13 @@ class UploadIngestService:
 
     # -------- public -------- #
 
-    def prepare_uvls(self, temp_root: str) -> Tuple[str, List[str]]:
-        """Stage every uploaded UVL under ``_uvl_stage`` preserving the folder
-        structure found inside uploaded ZIPs. Loose (individually attached)
-        files land at the stage root."""
-        stage_dir = str(Path(temp_root) / "_uvl_stage")
+    def prepare_files(self, temp_root: str, extension: str = ".uvl") -> Tuple[str, List[str]]:
+        """Stage every uploaded file with ``extension`` under a stage directory,
+        preserving the folder structure found inside uploaded ZIPs. Loose
+        (individually attached) files land at the stage root."""
+        ext_clean = extension if extension.startswith(".") else f".{extension}"
+        stage_name = "_uvl_stage" if ext_clean == ".uvl" else f"_{ext_clean.lstrip('.')}_stage"
+        stage_dir = str(Path(temp_root) / stage_name)
         extract_root = str(Path(temp_root) / "_extracted_zips")
 
         # Previous cleanup.
@@ -256,8 +263,8 @@ class UploadIngestService:
         # (relative_dir, source_path) pairs.
         sources: List[Tuple[str, Path]] = []
 
-        # 1) Loose .uvl files sitting directly in temp_root -> dataset root.
-        for p in Path(temp_root).rglob("*.uvl"):
+        # 1) Loose files sitting directly in temp_root -> dataset root.
+        for p in Path(temp_root).rglob(f"*{ext_clean}"):
             if not p.is_file():
                 continue
             if str(p).startswith(extract_root) or str(p).startswith(stage_dir):
@@ -272,14 +279,14 @@ class UploadIngestService:
             subdir.mkdir(parents=True, exist_ok=True)
             self._safe_extract_zip(zp, str(subdir))
 
-            zip_uvls = [p for p in subdir.rglob("*.uvl") if p.is_file()]
-            rel_dirs = [self._sanitize_rel_dir(str(p.parent.relative_to(subdir))) for p in zip_uvls]
+            zip_files = [p for p in subdir.rglob(f"*{ext_clean}") if p.is_file()]
+            rel_dirs = [self._sanitize_rel_dir(str(p.parent.relative_to(subdir))) for p in zip_files]
             wrapper = self._strip_common_root(rel_dirs)
-            for p, rel_dir in zip(zip_uvls, rel_dirs):
+            for p, rel_dir in zip(zip_files, rel_dirs):
                 if wrapper and (rel_dir == wrapper or rel_dir.startswith(wrapper + "/")):
                     rel_dir = rel_dir[len(wrapper) :].lstrip("/")
                 sources.append((rel_dir, p))
-            self.logger.info(f"[INGEST] Extracted {zp}: {len(zip_uvls)} UVLs (wrapper={wrapper})")
+            self.logger.info(f"[INGEST] Extracted {zp}: {len(zip_files)} {ext_clean} files (wrapper={wrapper})")
 
         # 3) Deduplicate by (relative_path, hash) and stage keeping the folders.
         seen = set()
@@ -306,7 +313,17 @@ class UploadIngestService:
             staged_paths.append(str(dest))
 
         if not staged_paths:
-            raise ValueError("No .uvl files were found after processing the uploaded zips and loose files.")
+            raise ValueError(f"No {ext_clean} files were found after processing the uploaded zips and loose files.")
 
-        self.logger.info(f"[INGEST] UVLs in staging: {len(staged_paths)} (dir: {stage_dir})")
+        self.logger.info(f"[INGEST] {ext_clean} files in staging: {len(staged_paths)} (dir: {stage_dir})")
         return stage_dir, sorted(staged_paths)
+
+    def prepare_uvls(self, temp_root: str) -> Tuple[str, List[str]]:
+        """Stage every uploaded UVL under ``_uvl_stage`` preserving the folder
+        structure found inside uploaded ZIPs."""
+        return self.prepare_files(temp_root, extension=".uvl")
+
+    def prepare_jsons(self, temp_root: str) -> Tuple[str, List[str]]:
+        """Stage every uploaded JSON under ``_json_stage`` preserving the folder
+        structure found inside uploaded ZIPs."""
+        return self.prepare_files(temp_root, extension=".json")

@@ -27,13 +27,13 @@ class Hubfile(db.Model):
     directory_path = db.Column(db.String(255), nullable=False, default="", server_default="")
     checksum = db.Column(db.String(120), nullable=False)
     size = db.Column(db.Integer, nullable=False)
-    feature_model_id = db.Column(db.Integer, db.ForeignKey("feature_model.id"), nullable=False)
+    feature_model_id = db.Column(db.Integer, db.ForeignKey("feature_model.id"), nullable=True)
     # Generic anchor: a hubfile belongs to its dataset (the container) directly.
     # feature_model_id is kept as the UVL-domain grouping link.
     dataset_id = db.Column(db.Integer, db.ForeignKey("datasets.id"), nullable=False, index=True)
 
     feature_model = db.relationship("FeatureModel", back_populates="hubfiles")
-    dataset = db.relationship("DataSet")
+    dataset = db.relationship("DataSet", backref=db.backref("hubfiles", lazy=True, cascade="all, delete-orphan"))
 
     def get_formatted_size(self):
         from app.features.dataset.services import SizeService
@@ -68,12 +68,18 @@ class Hubfile(db.Model):
 
     def get_full_path(self) -> str:
         segments = tuple(self.directory_path.split("/")) if self.directory_path else ()
+        subdir = "uvl"
+        if self.dataset is not None and hasattr(self.dataset, "storage_subdirectory"):
+            subdir = self.dataset.storage_subdirectory()
+        elif self.name and self.name.lower().endswith(".json"):
+            subdir = "json"
+        user_id = self.dataset.user_id if self.dataset is not None else self.get_owner_user().id
         return os.path.join(
             os.getenv("WORKING_DIR", ""),
             "uploads",
-            f"user_{self.dataset.user_id}",
+            f"user_{user_id}",
             f"dataset_{self.dataset_id}",
-            "uvl",
+            subdir,
             *segments,
             self.name,
         )

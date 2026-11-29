@@ -185,6 +185,7 @@ features = [
     "hubfile",
     "mail",
     "orcid",
+    "pokehub",
     "profile",
     "public",
     "rating",

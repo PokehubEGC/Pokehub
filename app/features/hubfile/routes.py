@@ -77,6 +77,19 @@ def upload_file():
     ext = file.filename.lower().split(".")[-1]
     current_app.logger.info(f"Detected extension: {ext}")
 
+    if ext == "json":
+        from app.features.pokehub.validators import PokehubValidationError, validate_pokehub_json
+
+        try:
+            with open(temp_file_path, "rb") as f:
+                validate_pokehub_json(f.read())
+        except PokehubValidationError as exc:
+            try:
+                os.remove(temp_file_path)
+            except OSError:
+                pass
+            return jsonify({"message": str(exc)}), 400
+
     current_app.logger.info(f"File {unique_filename} accepted with extension {ext}")
     return (
         jsonify(
@@ -149,11 +162,19 @@ def upload_from_github():
             current_app.logger.exception(f"Error downloading from GitHub: {e}")
             return jsonify({"message": f"Error downloading from GitHub: {str(e)}"}), 500
 
-        # Validar que sea archivo .uvl
+        # Validar que sea archivo .uvl o .json
         filename = file_path.split("/")[-1]
-        if not filename.lower().endswith(".uvl"):
+        if not (filename.lower().endswith(".uvl") or filename.lower().endswith(".json")):
             current_app.logger.warning(f"Invalid file extension: {filename}")
-            return jsonify({"message": "File must be a .uvl file"}), 400
+            return jsonify({"message": "File must be a .uvl or .json file"}), 400
+
+        if filename.lower().endswith(".json"):
+            from app.features.pokehub.validators import PokehubValidationError, validate_pokehub_json
+
+            try:
+                validate_pokehub_json(response.content)
+            except PokehubValidationError as exc:
+                return jsonify({"message": str(exc)}), 400
 
         # Validar tamaño (100 MB)
         max_size = 100 * 1024 * 1024
@@ -268,13 +289,16 @@ def list_github_files():
         if not isinstance(contents, list):
             return jsonify({"message": "Path is not a folder"}), 400
 
-        # Filtrar solo archivos .uvl
+        # Filtrar archivos .uvl y .json
         uvl_files = [
-            item["name"] for item in contents if item["type"] == "file" and item["name"].lower().endswith(".uvl")
+            item["name"]
+            for item in contents
+            if item["type"] == "file"
+            and (item["name"].lower().endswith(".uvl") or item["name"].lower().endswith(".json"))
         ]
 
         if not uvl_files:
-            return jsonify({"message": "No .uvl files found in this folder"}), 404
+            return jsonify({"message": "No .uvl or .json files found in this folder"}), 404
 
         current_app.logger.info(f"Found {len(uvl_files)} .uvl files")
 
@@ -375,7 +399,7 @@ def view_uvl_with_doi(doi, filename):
 
     # 3. Find the hubfile by name within the dataset.
     selected_file = next(
-        (hf for fm in dataset.feature_models for hf in fm.hubfiles if filename in (hf.name, hf.relative_path)),
+        (hf for hf in dataset.files() if filename in (hf.name, hf.relative_path)),
         None,
     )
     if not selected_file:
@@ -441,10 +465,17 @@ def workbench_content(file_id):
 
     file_path = selected_file.get_full_path()
     try:
-        with open(file_path, "r") as f:
+        with open(file_path, "r", encoding="utf-8") as f:
             uvl = f.read()
     except Exception as e:
         uvl = f"[Error reading file: {e}]"
+
+    pokehub_data = None
+    if selected_file.name and selected_file.name.lower().endswith(".json"):
+        try:
+            pokehub_data = _json.loads(uvl)
+        except Exception:
+            pokehub_data = None
 
     factlabel = None
     if selected_file.factlabel and selected_file.factlabel.factlabel_json:
@@ -466,6 +497,7 @@ def workbench_content(file_id):
                 "size_bytes": selected_file.size,
                 "size_human": selected_file.get_formatted_size(),
                 "uvl": uvl,
+                "pokehub_data": pokehub_data,
                 "factlabel": factlabel,
                 "factlabel_ready": factlabel is not None,
                 "download_url": url_for("hubfile.download_file", file_id=selected_file.id),
