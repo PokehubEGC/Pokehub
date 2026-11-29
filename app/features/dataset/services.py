@@ -1721,24 +1721,35 @@ class DSDownloadRecordService(BaseService):
         return self.repository.create_new_record(dataset, user_cookie)
 
     def create_cookie(self, dataset: DataSet) -> str:
+        cookie, changed = self.record_downloads([dataset])
+        db.session.commit()
+        self.sync_download_metrics(changed)
+        return cookie
 
-        user_cookie = request.cookies.get("download_cookie")
-        if not user_cookie:
-            user_cookie = str(uuid.uuid4())
+    def record_downloads(self, datasets: list[DataSet]) -> tuple[str, list[DataSet]]:
+        """Stage one record per dataset for the caller's download transaction."""
+        cookie = request.cookies.get("download_cookie") or str(uuid.uuid4())
+        unique_datasets = {dataset.id: dataset for dataset in datasets}
+        changed = []
+        for dataset_id in sorted(unique_datasets):
+            self.repository.lock_dataset(dataset_id)
+            dataset = unique_datasets[dataset_id]
+            if not self.the_record_exists(dataset, cookie):
+                self.repository.create_new_record(dataset, cookie, commit=False)
+                changed.append(dataset)
 
-        existing_record = self.the_record_exists(dataset=dataset, user_cookie=user_cookie)
+        if changed:
+            self.statistics_service.increment_datasets_downloaded(len(changed), commit=False)
+        return cookie, changed
 
-        if not existing_record:
-            self.create_new_record(dataset=dataset, user_cookie=user_cookie)
-            self.statistics_service.increment_datasets_downloaded()
+    def sync_download_metrics(self, datasets: list[DataSet]):
+        for dataset in datasets:
             try:
                 from app.features.elasticsearch.utils import update_dataset_metrics
 
                 update_dataset_metrics(dataset)
             except Exception as exc:
                 current_app.logger.warning(f"Could not update ES metrics after download: {exc}")
-
-        return user_cookie
 
     def count_by_dataset(self, dataset_id: int) -> int:
         return self.repository.count_by_dataset(dataset_id)

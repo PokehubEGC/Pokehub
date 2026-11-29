@@ -19,7 +19,7 @@ from flask import (
 from flask_login import current_user, login_required
 
 from app.features.dataset.decorators import is_dataset_owner
-from app.features.dataset.services import DataSetService, DOIMappingService, DSMetaDataService
+from app.features.dataset.services import DataSetService, DOIMappingService, DSDownloadRecordService, DSMetaDataService
 from app.features.hubfile import hubfile_bp
 from app.features.hubfile.cart import ModelCart
 from app.features.hubfile.services import (
@@ -35,6 +35,7 @@ doi_mapping_service = DOIMappingService()
 dsmetadata_service = DSMetaDataService()
 hubfile_service = HubfileService()
 dataset_service = DataSetService()
+ds_download_record_service = DSDownloadRecordService()
 model_cart = ModelCart()
 
 
@@ -68,7 +69,8 @@ def update_cart_item(file_id):
 
 @hubfile_bp.get("/model-cart/download")
 def download_cart():
-    files = model_cart.files()
+    ids = model_cart.ids()
+    files = model_cart.files(ids)
     if not files:
         return redirect(url_for("hubfile.view_cart"))
 
@@ -82,8 +84,14 @@ def download_cart():
         response.content_length = size
 
         if request.method == "GET":
-            cookie = hubfile_download_record_service.record_downloads(files)
-            response.set_cookie("file_download_cookie", cookie)
+            dataset_cookie, changed_datasets = ds_download_record_service.record_downloads(
+                [file.dataset for file in files]
+            )
+            file_cookie = hubfile_download_record_service.record_downloads(files, commit=False)
+            model_cart.complete_download(ids)
+            ds_download_record_service.sync_download_metrics(changed_datasets)
+            response.set_cookie("download_cookie", dataset_cookie)
+            response.set_cookie("file_download_cookie", file_cookie)
         response.headers["Cache-Control"] = "no-store"
         return response
     except FileNotFoundError:

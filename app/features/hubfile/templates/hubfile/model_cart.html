@@ -19,7 +19,7 @@
             {% endfor %}
         </ul>
         <div id="model-cart-download" {% if not files %}hidden{% endif %}>
-            <a class="btn btn-primary" href="{{ url_for('hubfile.download_cart') }}">Download models</a>
+            <a class="btn btn-primary" id="model-cart-download-link" href="{{ url_for('hubfile.download_cart') }}">Download models</a>
         </div>
     </div>
 </div>

@@ -125,7 +125,7 @@ class HubfileDownloadRecordService(BaseService):
     def create_cookie(self, hubfile: Hubfile) -> str:
         return self.record_downloads([hubfile])
 
-    def record_downloads(self, hubfiles: list[Hubfile]) -> str:
+    def record_downloads(self, hubfiles: list[Hubfile], *, commit: bool = True) -> str:
         user_cookie = request.cookies.get("file_download_cookie") or str(uuid.uuid4())
         new_count = 0
         for hubfile in hubfiles:
@@ -134,7 +134,7 @@ class HubfileDownloadRecordService(BaseService):
                 new_count += 1
 
         if new_count:
-            self.statistics_service.increment_feature_models_downloaded(new_count)
+            self.statistics_service.increment_feature_models_downloaded(new_count, commit=commit)
         return user_cookie
 
 

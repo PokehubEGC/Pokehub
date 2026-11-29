@@ -1,7 +1,10 @@
 (() => {
     const link = document.getElementById('model-cart-link');
     const count = document.getElementById('model-cart-count');
+    const download = document.getElementById('model-cart-download-link');
     const selector = '[data-model-cart-id]';
+    const downloadKey = 'model-cart-last-download';
+    let lastDownload = sessionStorage.getItem(downloadKey);
     let selected = null;
     let busy = false;
 
@@ -54,6 +57,41 @@
         }
     });
 
+    download?.addEventListener('click', async event => {
+        event.preventDefault();
+        if (busy) return;
+
+        busy = true;
+        download.setAttribute('aria-disabled', 'true');
+        updateButtons();
+        try {
+            const response = await fetch(download.href, { redirect: 'manual' });
+            if (response.type === 'opaqueredirect') {
+                // Let the cart page display the server's warning about the failed download.
+                window.location.reload();
+                return;
+            }
+            if (!response.ok || !response.headers.get('Content-Type')?.startsWith('application/zip')) {
+                throw new Error('Could not download the model cart');
+            }
+
+            const url = URL.createObjectURL(await response.blob());
+            const attachment = document.createElement('a');
+            attachment.href = url;
+            attachment.download = 'models.zip';
+            attachment.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            sessionStorage.setItem(downloadKey, String(Date.now()));
+        } catch {
+            window.alert('Could not download the models. Please try again.');
+        } finally {
+            await refresh();
+            busy = false;
+            download.removeAttribute('aria-disabled');
+            updateButtons();
+        }
+    });
+
     const observer = new MutationObserver(updateButtons);
     const results = document.getElementById('results-container');
     const workbenchButton = document.getElementById('workbench-cart-button');
@@ -67,6 +105,16 @@
     });
     refresh();
     window.addEventListener('pageshow', event => {
-        if (event.persisted) refresh();
+        if (!event.persisted) return;
+        const latestDownload = sessionStorage.getItem(downloadKey);
+        if (lastDownload !== latestDownload) {
+            lastDownload = latestDownload;
+            if (workbenchButton) {
+                window.location.reload();
+                return;
+            }
+            if (results) window.dispatchEvent(new Event('model-cart-downloaded'));
+        }
+        refresh();
     });
 })();

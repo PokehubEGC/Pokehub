@@ -11,17 +11,27 @@ from app.features.hubfile.models import Hubfile, ModelCartItem
 class ModelCart:
     session_key = "model_cart"
 
-    def files(self):
-        query = Hubfile.query.options(joinedload(Hubfile.dataset).joinedload(DataSet.ds_meta_data))
+    def ids(self):
         if current_user.is_authenticated:
-            query = query.join(ModelCartItem).filter(ModelCartItem.user_id == current_user.id)
-        else:
-            ids = session.get(self.session_key, [])
-            if not ids:
-                return []
-            query = query.filter(Hubfile.id.in_(ids))
+            return db.session.scalars(db.select(ModelCartItem.file_id).filter_by(user_id=current_user.id)).all()
+        return session.get(self.session_key, [])
 
+    def files(self, ids=None):
+        if ids is None:
+            ids = self.ids()
+        if not ids:
+            return []
+        query = Hubfile.query.options(joinedload(Hubfile.dataset).joinedload(DataSet.ds_meta_data))
+        query = query.filter(Hubfile.id.in_(ids))
         return [file for file in query.order_by(Hubfile.dataset_id, Hubfile.id) if file.is_readable_by(current_user)]
+
+    def complete_download(self, ids):
+        # Remove the cart snapshot so models added meanwhile can remain in the account.
+        if current_user.is_authenticated:
+            ModelCartItem.query.filter_by(user_id=current_user.id).filter(ModelCartItem.file_id.in_(ids)).delete()
+        db.session.commit()
+        if not current_user.is_authenticated:
+            session.pop(self.session_key, None)
 
     def set_membership(self, file_id, in_cart):
         if not current_user.is_authenticated:

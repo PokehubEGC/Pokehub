@@ -8,6 +8,8 @@ document.addEventListener('DOMContentLoaded', () => {
     runSearch(); // initial load
 });
 
+window.addEventListener('model-cart-downloaded', () => runSearch());
+
 function debounce(fn, delay=300) {
     let timeoutId;
     return (...args) => {
