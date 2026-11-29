@@ -224,6 +224,18 @@ function runSearch(reset = true, options = {}) {
     dateError?.classList.add('d-none');
     toInput.classList.remove('is-invalid');
 
+    let rangesValid = true;
+    ['features', 'models'].forEach(name => {
+        const minEl = document.getElementById(`filter-${name}-min`);
+        const maxEl = document.getElementById(`filter-${name}-max`);
+        const errEl = document.getElementById(`${name}-error`);
+        const invalid = minEl.value !== '' && maxEl.value !== '' && Number(minEl.value) > Number(maxEl.value);
+        errEl?.classList.toggle('d-none', !invalid);
+        maxEl.classList.toggle('is-invalid', invalid);
+        if (invalid) rangesValid = false;
+    });
+    if (!rangesValid) return;
+
     const filters = getFilterValues();
 
     if (reset) {

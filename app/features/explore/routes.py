@@ -67,6 +67,13 @@ def api_search():
     models_min = parse_int_or_none(request.args.get("models_min"))
     models_max = parse_int_or_none(request.args.get("models_max"))
 
+    for low, high, label in (
+        (features_min, features_max, "features"),
+        (models_min, models_max, "models"),
+    ):
+        if low is not None and high is not None and low > high:
+            return jsonify({"error": f"{label}_min must not be greater than {label}_max"}), 400
+
     if year:
         try:
             year = int(year)

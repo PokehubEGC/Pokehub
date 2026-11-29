@@ -151,3 +151,14 @@ class TestExploreRoutes:
         """Test that text search works combined with filters"""
         response = test_client.get("/api/v1/search?q=test&features_min=1&features_max=100")
         assert response.status_code == 200
+
+
+class TestInvalidRanges:
+    def test_features_min_greater_than_max_is_rejected(self, test_client):
+        response = test_client.get("/api/v1/search?features_min=10&features_max=5")
+        assert response.status_code == 400
+        assert "features" in response.get_json()["error"]
+
+    def test_models_min_greater_than_max_is_rejected(self, test_client):
+        response = test_client.get("/api/v1/search?models_min=10&models_max=5")
+        assert response.status_code == 400

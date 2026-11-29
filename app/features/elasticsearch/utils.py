@@ -47,19 +47,26 @@ def index_dataset(dataset):
     from app.features.hubfile.models import Hubfile
 
     total_features = 0
+    metrics_complete = True
     hubfiles = Hubfile.query.filter_by(dataset_id=dataset.id).all()
     for hubfile in hubfiles:
         hubfile_metrics = HubfileMetrics.query.filter_by(hubfile_id=hubfile.id).first()
-        if hubfile_metrics and hubfile_metrics.features:
+        if hubfile_metrics and hubfile_metrics.features is not None:
             total_features += hubfile_metrics.features
+        else:
+            metrics_complete = False
 
+    # DSMetrics holds the dataset-level aggregate. When some (or all) models have
+    # no metrics the per-model sum undercounts, so the aggregate takes over if larger.
     ds_metrics = getattr(dataset.ds_meta_data, "ds_metrics", None)
-    if total_features == 0 and ds_metrics and ds_metrics.number_of_features is not None:
-        total_features = ds_metrics.number_of_features
+    if ds_metrics and ds_metrics.number_of_features is not None:
+        if total_features == 0 or not metrics_complete:
+            total_features = max(total_features, ds_metrics.number_of_features)
 
     number_of_models = len(hubfiles)
-    if number_of_models == 0 and ds_metrics and ds_metrics.number_of_models is not None:
-        number_of_models = ds_metrics.number_of_models
+    if ds_metrics and ds_metrics.number_of_models is not None:
+        if number_of_models == 0 or not metrics_complete:
+            number_of_models = max(number_of_models, ds_metrics.number_of_models)
 
     # like/dislike counts, aggregated over the whole version lineage.
     from app.features.rating.repositories import DatasetRatingRepository

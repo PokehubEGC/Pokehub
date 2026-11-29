@@ -90,8 +90,8 @@ class TestSearchFilters:
         assert len(nested_filters) == 1
         assert nested_filters[0]["path"] == "authors"
         should = nested_filters[0]["query"]["bool"]["should"]
-        assert {"match": {"authors.name": {"query": "Jane Doe", "fuzziness": "AUTO"}}} in should
-        assert {"match": {"authors.affiliation": {"query": "Jane Doe", "fuzziness": "AUTO"}}} in should
+        assert {"match": {"authors.name": {"query": "Jane Doe", "operator": "and", "fuzziness": "AUTO"}}} in should
+        assert {"match": {"authors.affiliation": {"query": "Jane Doe", "operator": "and", "fuzziness": "AUTO"}}} in should
         assert {"term": {"authors.orcid": {"value": "Jane Doe", "case_insensitive": True}}} in should
 
     @patch("app.features.elasticsearch.services.Elasticsearch")
@@ -103,7 +103,7 @@ class TestSearchFilters:
         filters = self._last_body(mock_es)["query"]["bool"]["filter"]
         nested = next(f["nested"] for f in filters if "nested" in f)
         should = nested["query"]["bool"]["should"]
-        assert {"match": {"authors.affiliation": {"query": "University of Seville", "fuzziness": "AUTO"}}} in should
+        assert {"match": {"authors.affiliation": {"query": "University of Seville", "operator": "and", "fuzziness": "AUTO"}}} in should
 
     @patch("app.features.elasticsearch.services.Elasticsearch")
     def test_search_with_author_orcid_url_filter(self, mock_es_class):

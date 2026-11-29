@@ -96,10 +96,10 @@ def test_author_filter_builds_nested_query_for_name_affiliation_and_orcid():
     assert clause["nested"]["path"] == "authors"
     should = clause["nested"]["query"]["bool"]["should"]
     assert {
-        "match": {"authors.name": {"query": "https://orcid.org/0000-0001-2345-6789", "fuzziness": "AUTO"}}
+        "match": {"authors.name": {"query": "https://orcid.org/0000-0001-2345-6789", "operator": "and", "fuzziness": "AUTO"}}
     } in should
     assert {
-        "match": {"authors.affiliation": {"query": "https://orcid.org/0000-0001-2345-6789", "fuzziness": "AUTO"}}
+        "match": {"authors.affiliation": {"query": "https://orcid.org/0000-0001-2345-6789", "operator": "and", "fuzziness": "AUTO"}}
     } in should
     assert {"term": {"authors.orcid": {"value": "0000-0001-2345-6789", "case_insensitive": True}}} in should
     assert {"wildcard": {"authors.orcid": {"value": "*0000-0001-2345-6789*", "case_insensitive": True}}} in should
@@ -163,3 +163,10 @@ def test_index_dataset_uses_ds_metrics_fallback_when_hubfile_metrics_absent(monk
     assert doc["authors"] == [{"name": "Alice", "affiliation": "US", "orcid": "0000-0001-2345-6789"}]
     assert "0000-0001-2345-6789" in doc["content"]
     assert "US" in doc["content"]
+
+
+def test_author_filter_requires_all_terms_in_name_and_affiliation():
+    clause = ElasticsearchService._author_filter("Author 2")
+    should = clause["nested"]["query"]["bool"]["should"]
+    assert should[0]["match"]["authors.name"]["operator"] == "and"
+    assert should[1]["match"]["authors.affiliation"]["operator"] == "and"
