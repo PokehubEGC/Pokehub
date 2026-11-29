@@ -96,10 +96,18 @@ def test_author_filter_builds_nested_query_for_name_affiliation_and_orcid():
     assert clause["nested"]["path"] == "authors"
     should = clause["nested"]["query"]["bool"]["should"]
     assert {
-        "match": {"authors.name": {"query": "https://orcid.org/0000-0001-2345-6789", "operator": "and", "fuzziness": "AUTO"}}
+        "match": {
+            "authors.name": {"query": "https://orcid.org/0000-0001-2345-6789", "operator": "and", "fuzziness": "AUTO"}
+        }
     } in should
     assert {
-        "match": {"authors.affiliation": {"query": "https://orcid.org/0000-0001-2345-6789", "operator": "and", "fuzziness": "AUTO"}}
+        "match": {
+            "authors.affiliation": {
+                "query": "https://orcid.org/0000-0001-2345-6789",
+                "operator": "and",
+                "fuzziness": "AUTO",
+            }
+        }
     } in should
     assert {"term": {"authors.orcid": {"value": "0000-0001-2345-6789", "case_insensitive": True}}} in should
     assert {"wildcard": {"authors.orcid": {"value": "*0000-0001-2345-6789*", "case_insensitive": True}}} in should

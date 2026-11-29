@@ -300,7 +300,11 @@ class ElasticsearchService:
                     "bool": {
                         "should": [
                             {"match": {"authors.name": {"query": author, "operator": "and", "fuzziness": "AUTO"}}},
-                            {"match": {"authors.affiliation": {"query": author, "operator": "and", "fuzziness": "AUTO"}}},
+                            {
+                                "match": {
+                                    "authors.affiliation": {"query": author, "operator": "and", "fuzziness": "AUTO"}
+                                }
+                            },
                             {"term": {"authors.orcid": {"value": orcid_candidate, "case_insensitive": True}}},
                             {
                                 "wildcard": {
