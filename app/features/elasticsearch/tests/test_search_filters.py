@@ -106,9 +106,7 @@ class TestSearchFilters:
         nested = next(f["nested"] for f in filters if "nested" in f)
         should = nested["query"]["bool"]["should"]
         assert {
-            "match": {
-                "authors.affiliation": {"query": "University of Seville", "operator": "and", "fuzziness": "AUTO"}
-            }
+            "match": {"authors.affiliation": {"query": "University of Seville", "operator": "and", "fuzziness": "AUTO"}}
         } in should
 
     @patch("app.features.elasticsearch.services.Elasticsearch")
