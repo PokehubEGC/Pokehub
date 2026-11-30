@@ -56,16 +56,16 @@ class TestSearchFilters:
         service.search(query="", year=2023)
 
         filters = self._last_body(mock_es)["query"]["bool"]["filter"]
-        assert {"range": {"created_at": {"gte": "2023-01-01T00:00:00Z", "lte": "2023-12-31T23:59:59Z"}}} in filters
+        assert {"range": {"published_at": {"gte": "2023-01-01T00:00:00Z", "lte": "2023-12-31T23:59:59Z"}}} in filters
 
     @patch("app.features.elasticsearch.services.Elasticsearch")
     def test_search_with_date_range_filter(self, mock_es_class):
-        """Test that date_from and date_to add correct created_at range filter"""
+        """Test that date_from and date_to add correct published_at range filter"""
         service, mock_es = self._setup_service(mock_es_class)
         service.search(query="", date_from="2024-01-15", date_to="2024-06-30")
 
         filters = self._last_body(mock_es)["query"]["bool"]["filter"]
-        assert {"range": {"created_at": {"gte": "2024-01-15T00:00:00Z", "lte": "2024-06-30T23:59:59Z"}}} in filters
+        assert {"range": {"published_at": {"gte": "2024-01-15T00:00:00Z", "lte": "2024-06-30T23:59:59Z"}}} in filters
 
     @patch("app.features.elasticsearch.services.Elasticsearch")
     def test_search_with_only_date_from_or_date_to(self, mock_es_class):
@@ -73,11 +73,11 @@ class TestSearchFilters:
         service, mock_es = self._setup_service(mock_es_class)
         service.search(query="", date_from="2024-03-01")
         filters = self._last_body(mock_es)["query"]["bool"]["filter"]
-        assert {"range": {"created_at": {"gte": "2024-03-01T00:00:00Z"}}} in filters
+        assert {"range": {"published_at": {"gte": "2024-03-01T00:00:00Z"}}} in filters
 
         service.search(query="", date_to="2024-03-31")
         filters = self._last_body(mock_es)["query"]["bool"]["filter"]
-        assert {"range": {"created_at": {"lte": "2024-03-31T23:59:59Z"}}} in filters
+        assert {"range": {"published_at": {"lte": "2024-03-31T23:59:59Z"}}} in filters
 
     @patch("app.features.elasticsearch.services.Elasticsearch")
     def test_search_with_author_name_filter(self, mock_es_class):
@@ -242,7 +242,7 @@ class TestSearchFilters:
         assert "authors.orcid" in filters_str
         assert "number_of_features" in filters_str
         assert "number_of_models" in filters_str
-        assert "created_at" in filters_str
+        assert "published_at" in filters_str
         assert "authors_is_anonymous" in filters_str
 
     @patch("app.features.elasticsearch.services.Elasticsearch")

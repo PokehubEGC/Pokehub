@@ -107,6 +107,7 @@ def index_dataset(dataset):
         "publication_type_label": dataset.get_cleaned_publication_type(),
         "content": content,
         "created_at": dataset.created_at.isoformat(),
+        "published_at": (dataset.ds_meta_data.published_at or dataset.created_at).isoformat(),
         "total_size_in_bytes": dataset.get_file_total_size(),
         "files_count": dataset.get_files_count(),
         "number_of_features": total_features,

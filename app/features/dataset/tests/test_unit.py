@@ -11,7 +11,7 @@ import pytz
 from werkzeug.datastructures import MultiDict
 
 from app.features.dataset import routes as dataset_routes
-from app.features.dataset.models import DataSet
+from app.features.dataset.models import DataSet, DSMetaData
 from app.features.dataset.services import DatasetMetadataValidationError, DataSetService
 
 pytestmark = pytest.mark.unit
@@ -572,3 +572,19 @@ def test_get_dataset_stats_service():
     assert stats["views"] == 10
     assert stats["downloads_per_month"] == {"2026-01": 3}
     assert stats["views_per_month"] == {"2026-01": 10}
+
+
+def test_published_at_is_set_when_doi_is_assigned_and_cleared_on_draft():
+    meta = DSMetaData(title="t", description="d")
+    assert meta.published_at is None
+
+    meta.dataset_doi = "10.1234/abc"
+    first = meta.published_at
+    assert first is not None
+
+    # Re-assigning a DOI must not move the original publication date.
+    meta.dataset_doi = "10.1234/abc-2"
+    assert meta.published_at == first
+
+    meta.dataset_doi = None
+    assert meta.published_at is None

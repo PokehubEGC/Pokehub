@@ -26,7 +26,7 @@ def test_human_readable_size_formats_bytes():
 def test_date_range_filter_builds_bounds():
     result = ElasticsearchService._date_range_filter("2020-01-01", "2020-12-31")
 
-    created_at = result[0]["range"]["created_at"]
+    created_at = result[0]["range"]["published_at"]
     assert created_at["gte"] == "2020-01-01T00:00:00Z"
     assert created_at["lte"] == "2020-12-31T23:59:59Z"
 
@@ -46,6 +46,15 @@ def test_format_hit_humanises_date_and_size():
 
     assert source["total_size_in_human_format"] == "1.0 KB"
     assert source["created_at"] == "01 Jan 2020, 12:30"
+
+
+def test_format_hit_humanises_published_at():
+    hit = {"_source": {"created_at": "2020-01-01T12:30:00", "published_at": "2020-03-05T08:00:00"}}
+
+    source = ElasticsearchService._format_hit(hit)
+
+    assert source["created_at"] == "01 Jan 2020, 12:30"
+    assert source["published_at"] == "05 Mar 2020, 08:00"
 
 
 # Tests for new filter functionality
@@ -142,6 +151,7 @@ def test_index_dataset_uses_ds_metrics_fallback_when_hubfile_metrics_absent(monk
         description="Desc",
         publication_doi=None,
         dataset_doi="10.1234/ds1",
+        published_at=datetime(2025, 6, 15, 9, 0),
         authors=[author],
         dataset_anonymous=False,
         tags="uvl, spl, ",
@@ -167,6 +177,9 @@ def test_index_dataset_uses_ds_metrics_fallback_when_hubfile_metrics_absent(monk
     doc = mock_search.index_document.call_args.kwargs["data"]
     assert doc["number_of_features"] == 42
     assert doc["number_of_models"] == 4
+    # published_at (when the DOI was minted) is indexed apart from created_at
+    assert doc["published_at"] == "2025-06-15T09:00:00"
+    assert doc["created_at"] == "2025-05-01T10:00:00"
     assert doc["tags"] == ["uvl", "spl"]
     assert doc["authors"] == [{"name": "Alice", "affiliation": "US", "orcid": "0000-0001-2345-6789"}]
     assert "0000-0001-2345-6789" in doc["content"]

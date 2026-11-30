@@ -73,7 +73,7 @@ def test_api_search_with_date_range_filter(test_client, mock_elasticsearch):
     assert response.status_code == 200
     body = mock_elasticsearch.search.call_args.kwargs["body"]
     filters = body["query"]["bool"]["filter"]
-    assert {"range": {"created_at": {"gte": "2024-01-01T00:00:00Z", "lte": "2024-12-31T23:59:59Z"}}} in filters
+    assert {"range": {"published_at": {"gte": "2024-01-01T00:00:00Z", "lte": "2024-12-31T23:59:59Z"}}} in filters
 
 
 def test_api_search_with_features_filter(test_client):
@@ -126,7 +126,7 @@ def test_api_search_with_multiple_filters(test_client, mock_elasticsearch):
     filters_str = str(body["query"]["bool"]["filter"])
     assert "authors" in filters_str
     assert "tags.keyword" in filters_str
-    assert "created_at" in filters_str
+    assert "published_at" in filters_str
     assert "publication_type.keyword" in filters_str
     assert "number_of_features" in filters_str
     assert "number_of_models" in filters_str

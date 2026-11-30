@@ -87,6 +87,7 @@ class ElasticsearchService:
                                 "fields": {"keyword": {"type": "keyword"}},
                             },
                             "created_at": {"type": "date"},
+                            "published_at": {"type": "date"},
                             "doi": {"type": "keyword"},
                             "authors": {
                                 "type": "nested",
@@ -248,7 +249,7 @@ class ElasticsearchService:
 
             if year is not None:
                 filter_clauses.append(
-                    {"range": {"created_at": {"gte": f"{year}-01-01T00:00:00Z", "lte": f"{year}-12-31T23:59:59Z"}}}
+                    {"range": {"published_at": {"gte": f"{year}-01-01T00:00:00Z", "lte": f"{year}-12-31T23:59:59Z"}}}
                 )
 
             if only_with_authors:
@@ -324,12 +325,12 @@ class ElasticsearchService:
     @staticmethod
     def _date_range_filter(date_from, date_to):
         try:
-            created_at = {}
+            published_at = {}
             if date_from:
-                created_at["gte"] = datetime.strptime(date_from, "%Y-%m-%d").strftime("%Y-%m-%dT00:00:00Z")
+                published_at["gte"] = datetime.strptime(date_from, "%Y-%m-%d").strftime("%Y-%m-%dT00:00:00Z")
             if date_to:
-                created_at["lte"] = datetime.strptime(date_to, "%Y-%m-%d").strftime("%Y-%m-%dT23:59:59Z")
-            return [{"range": {"created_at": created_at}}] if created_at else []
+                published_at["lte"] = datetime.strptime(date_to, "%Y-%m-%d").strftime("%Y-%m-%dT23:59:59Z")
+            return [{"range": {"published_at": published_at}}] if published_at else []
         except ValueError as e:
             logger.warning("Invalid date format received: from=%s, to=%s. Error: %s", date_from, date_to, e)
             return []
@@ -339,11 +340,12 @@ class ElasticsearchService:
         """Formats an Elasticsearch hit with human-readable dates and sizes."""
         source = hit["_source"]
 
-        if "created_at" in source:
-            try:
-                source["created_at"] = datetime.fromisoformat(source["created_at"]).strftime("%d %b %Y, %H:%M")
-            except Exception:
-                pass
+        for field in ("created_at", "published_at"):
+            if field in source:
+                try:
+                    source[field] = datetime.fromisoformat(source[field]).strftime("%d %b %Y, %H:%M")
+                except Exception:
+                    pass
 
         if "total_size_in_bytes" in source:
             source["total_size_in_human_format"] = ElasticsearchService._human_readable_size(
