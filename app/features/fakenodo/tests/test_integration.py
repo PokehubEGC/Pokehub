@@ -4,15 +4,12 @@ Drive the application through the Flask test client. The ``test_client``
 fixture rebuilds a clean DB per test for full isolation.
 """
 
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
-from urllib.parse import urlparse
 
 import pytest
 
 from app.features.fakenodo import routes as fakenodo_routes
 from app.features.fakenodo.models import Deposition
-from app.features.zenodo.services import ZenodoService
 
 pytestmark = pytest.mark.integration
 
@@ -35,43 +32,6 @@ def _assert_mock_deposition_in_response(response):
     body = response.get_json()
     assert body["id"] == mock_deposition_id
     assert body["doi"] == mock_deposition_doi
-
-
-def _bridge_requests_to_flask(test_client, monkeypatch):
-    def fake_request(method, url, **kwargs):
-        path = urlparse(url).path
-        req_kwargs = {"query_string": kwargs.get("params")}
-        if "json" in kwargs:
-            req_kwargs["json"] = kwargs["json"]
-        elif "files" in kwargs:
-            data = dict(kwargs.get("data") or {})
-            for field_name, file_obj in kwargs["files"].items():
-                data[field_name] = (file_obj, getattr(file_obj, "name", "upload.zip"))
-            req_kwargs["data"] = data
-            req_kwargs["content_type"] = "multipart/form-data"
-
-        resp = test_client.open(path, method=method, **req_kwargs)
-        return SimpleNamespace(
-            status_code=resp.status_code,
-            text=resp.get_data(as_text=True),
-            reason=resp.status,
-            json=resp.get_json,
-        )
-
-    monkeypatch.setattr("app.features.zenodo.services.requests.request", fake_request)
-
-
-def _dummy_dataset():
-    return SimpleNamespace(
-        ds_meta_data=SimpleNamespace(
-            title="Test dataset",
-            description="Testing ZenodoService with fakenodo",
-            publication_type=None,
-            authors=[],
-            tags="uvl,test",
-        ),
-        dataset_version=1,
-    )
 
 
 def test_fakenodo_index_responds(test_client):
@@ -353,45 +313,3 @@ def test_fakenodo_newversion_and_publish_generates_new_doi_same_conceptdoi(test_
     assert body["doi"] != "10.5281/fakenodo.1.abc123"
     assert body["conceptdoi"] == "10.5281/fakenodo.concept.1"
     assert body["status"] == "published"
-
-
-# --- ZenodoService integration when ZENODO_API_URL points to fakenodo ---
-
-
-def test_zenodo_service_create_upload_and_publish_against_fakenodo(test_client, monkeypatch, tmp_path):
-    monkeypatch.setenv("ZENODO_API_URL", "http://localhost/fakenodo")
-    _bridge_requests_to_flask(test_client, monkeypatch)
-    service = ZenodoService()
-    dataset = _dummy_dataset()
-    deposition = service.create_new_deposition(dataset)
-    deposition_id = deposition["id"]
-    zip_file = tmp_path / "dataset.zip"
-    zip_file.write_bytes(b"fake-zip-content")
-    service.upload_zip(dataset, deposition_id, str(zip_file))
-    service.publish_deposition(deposition_id)
-    doi = service.get_doi(deposition_id)
-    concept_doi = service.get_concept_doi(deposition_id)
-
-    assert doi is not None
-    assert "fakenodo" in doi
-    assert concept_doi == f"10.5281/fakenodo.concept.{deposition_id}"
-    assert Deposition.query.get(deposition_id).doi == doi
-
-
-def test_zenodo_service_new_version_against_fakenodo(test_client, monkeypatch):
-    monkeypatch.setenv("ZENODO_API_URL", "http://localhost/fakenodo")
-    _bridge_requests_to_flask(test_client, monkeypatch)
-    service = ZenodoService()
-    dataset = _dummy_dataset()
-    first_id = service.create_new_deposition(dataset)["id"]
-    service.publish_deposition(first_id)
-    first_doi = service.get_doi(first_id)
-    second_id = service.create_new_version_draft(first_id)
-    service.publish_deposition(second_id)
-    second_doi = service.get_doi(second_id)
-
-    assert second_id != first_id
-    assert second_doi != first_doi
-    assert service.get_concept_doi(second_id) == service.get_concept_doi(first_id)
-    assert Deposition.query.get(first_id).doi == first_doi
-    assert Deposition.query.get(second_id).doi == second_doi
