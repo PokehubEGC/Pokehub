@@ -469,17 +469,17 @@ def test_dataset_download_and_view_count_methods():
     dataset.id = 42
 
     with (
-        patch("app.features.dataset.models.DSDownloadRecord.query") as mock_dl_query,
-        patch("app.features.dataset.models.DSViewRecord.query") as mock_view_query,
+        patch("app.features.dataset.models.DSDownloadRecord") as mock_dl,
+        patch("app.features.dataset.models.DSViewRecord") as mock_view,
     ):
-        mock_dl_query.filter_by.return_value.count.return_value = 5
-        mock_view_query.filter_by.return_value.count.return_value = 12
+        mock_dl.query.filter_by.return_value.count.return_value = 5
+        mock_view.query.filter_by.return_value.count.return_value = 12
 
         assert dataset.get_download_count() == 5
         assert dataset.get_view_count() == 12
 
-        mock_dl_query.filter_by.assert_called_once_with(dataset_id=42)
-        mock_view_query.filter_by.assert_called_once_with(dataset_id=42)
+        mock_dl.query.filter_by.assert_called_once_with(dataset_id=42)
+        mock_view.query.filter_by.assert_called_once_with(dataset_id=42)
 
 
 def test_dataset_to_dict_includes_download_and_view_counts():

@@ -1,7 +1,7 @@
 """Add ds_meta_data.published_at (real publication date, distinct from creation)."""
+
 from alembic import op
 import sqlalchemy as sa
-
 
 # revision identifiers, used by Alembic.
 revision = "a9b8c7d6e5f4"
