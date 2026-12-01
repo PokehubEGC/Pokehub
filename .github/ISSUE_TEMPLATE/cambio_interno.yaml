@@ -1,0 +1,48 @@
+name: Cambio / Actualización Interna
+description: Registra tareas de mantenimiento interno (documentación, CI/CD, DevOps, refactorización, configuración o tests)
+title: "[CHORE] - "
+labels: ["chore"]
+body:
+  - type: dropdown
+    id: tipo_actualizacion
+    attributes:
+      label: Tipo de actualización
+      description: Selecciona la categoría que mejor describa este cambio interno.
+      options:
+        - Documentación (docs)
+        - CI/CD y DevOps (ci/devops)
+        - Refactorización (refactor)
+        - Tests (test)
+        - Configuración / Dependencias (chore)
+        - Otro
+    validations:
+      required: true
+
+  - type: textarea
+    id: descripcion_cambio
+    attributes:
+      label: Descripción del cambio
+      description: Explica qué se actualiza y por qué es necesario realizar este cambio.
+      placeholder: Detalla el alcance del cambio interno y la motivación técnica...
+    validations:
+      required: true
+
+  - type: textarea
+    id: checklist_tareas
+    attributes:
+      label: Checklist de tareas
+      description: Lista editable de pasos a realizar. Puedes añadir, editar o eliminar ítems libremente.
+      value: |
+        - [ ] Primera tarea
+        - [ ] Segunda tarea
+    validations:
+      required: false
+
+  - type: textarea
+    id: impacto_notas
+    attributes:
+      label: Impacto / Notas técnicas
+      description: Indica si afecta a workflows de CI/CD, variables de entorno, Docker o dependencias.
+      placeholder: "ej. Requiere reconstruir contenedores Docker, actualizar .env o ajustar workflows de GitHub Actions..."
+    validations:
+      required: false
