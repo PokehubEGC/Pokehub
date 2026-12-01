@@ -8,6 +8,7 @@ from flask_login import current_user
 from sqlalchemy import Boolean
 from sqlalchemy import Enum as SQLAlchemyEnum
 from sqlalchemy import event
+from sqlalchemy.orm import validates
 
 from app import db
 
@@ -83,6 +84,10 @@ class DSMetaData(db.Model):
     publication_type = db.Column(SQLAlchemyEnum(PublicationType))
     publication_doi = db.Column(db.String(120))
     dataset_doi = db.Column(db.String(120))
+    # When the dataset became public, i.e. when it got its DOI. Distinct from
+    # DataSet.created_at: a dataset can live as a draft and be published later.
+    # Maintained by the dataset_doi validator below; NULL while it is a draft.
+    published_at = db.Column(db.DateTime, nullable=True)
     # Zenodo's "conceptdoi": the permanent identifier of the whole version
     # lineage, which always resolves to its newest version. Every version of a
     # dataset shares it. Nullable: records published before this column existed,
@@ -101,6 +106,15 @@ class DSMetaData(db.Model):
     authors = db.relationship("Author", backref="ds_meta_data", lazy=True, cascade="all, delete")
     dataset_anonymous = db.Column(Boolean, default=False)
     metadata_synced = db.Column(Boolean, nullable=False, default=True)
+
+    @validates("dataset_doi")
+    def _track_publication_date(self, _key, value):
+        if value:
+            if self.published_at is None:
+                self.published_at = datetime.now(pytz.utc)
+        else:
+            self.published_at = None
+        return value
 
 
 class DataSet(db.Model):

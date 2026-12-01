@@ -1,4 +1,7 @@
+from urllib.parse import parse_qs, urlparse
+
 import pytest
+from selenium.webdriver.support.ui import WebDriverWait
 
 from app.environment.host import get_host_for_selenium_testing
 from app.selenium.common import close_driver, initialize_driver
@@ -17,6 +20,7 @@ def test_filters_panel_displays_all_filter_inputs():
         # Check that all filter elements exist
         assert driver.find_element("id", "search-query")
         assert driver.find_element("id", "filter-publication-type")
+        assert driver.find_element("id", "filter-author")
         assert driver.find_element("id", "filter-tags")
         assert driver.find_element("id", "filter-date-from")
         assert driver.find_element("id", "filter-date-to")
@@ -28,6 +32,76 @@ def test_filters_panel_displays_all_filter_inputs():
         assert driver.find_element("id", "filter-only-authors")
         assert driver.find_element("id", "filter-sorting")
         assert driver.find_element("id", "clear-filters")
+
+    finally:
+        close_driver(driver)
+
+
+def test_author_input_accepts_text_and_reflects_in_url():
+    """Test that author filter accepts text and reflects it in the URL"""
+    driver = initialize_driver()
+
+    try:
+        host = get_host_for_selenium_testing()
+        driver.get(f"{host}/explore")
+
+        author_input = driver.find_element("id", "filter-author")
+        author_input.send_keys("Jane Doe")
+
+        WebDriverWait(driver, 5).until(
+            lambda d: "author=Jane+Doe" in d.current_url or "author=Jane%20Doe" in d.current_url
+        )
+        assert author_input.get_attribute("value") == "Jane Doe"
+
+    finally:
+        close_driver(driver)
+
+
+def test_tags_input_accepts_multiple_tags_and_reflects_in_url():
+    """Test that tags filter accepts multiple comma-separated tags"""
+    driver = initialize_driver()
+
+    try:
+        host = get_host_for_selenium_testing()
+        driver.get(f"{host}/explore")
+
+        tags_input = driver.find_element("id", "filter-tags")
+        tags_input.send_keys("uvl, automotive")
+
+        WebDriverWait(driver, 5).until(lambda d: "tags=" in d.current_url)
+        params = parse_qs(urlparse(driver.current_url).query)
+        assert params.get("tags") == ["uvl,automotive"]
+
+    finally:
+        close_driver(driver)
+
+
+def test_shared_url_populates_all_filter_inputs():
+    """Test that opening a shared explore URL restores all filter inputs"""
+    driver = initialize_driver()
+
+    try:
+        host = get_host_for_selenium_testing()
+        shared_query = (
+            "q=spl&publication_type=article&author=Seville&tags=uvl,iot"
+            "&date_from=2024-01-01&date_to=2025-12-31&features_min=5&features_max=50"
+            "&models_min=1&models_max=10&year=2024&only_with_authors=true&sorting=oldest"
+        )
+        driver.get(f"{host}/explore?{shared_query}")
+
+        assert driver.find_element("id", "search-query").get_attribute("value") == "spl"
+        assert driver.find_element("id", "filter-publication-type").get_attribute("value") == "article"
+        assert driver.find_element("id", "filter-author").get_attribute("value") == "Seville"
+        assert driver.find_element("id", "filter-tags").get_attribute("value") == "uvl, iot"
+        assert driver.find_element("id", "filter-date-from").get_attribute("value") == "2024-01-01"
+        assert driver.find_element("id", "filter-date-to").get_attribute("value") == "2025-12-31"
+        assert driver.find_element("id", "filter-features-min").get_attribute("value") == "5"
+        assert driver.find_element("id", "filter-features-max").get_attribute("value") == "50"
+        assert driver.find_element("id", "filter-models-min").get_attribute("value") == "1"
+        assert driver.find_element("id", "filter-models-max").get_attribute("value") == "10"
+        assert driver.find_element("id", "filter-year").get_attribute("value") == "2024"
+        assert driver.find_element("id", "filter-only-authors").is_selected()
+        assert driver.find_element("id", "filter-sorting").get_attribute("value") == "oldest"
 
     finally:
         close_driver(driver)
@@ -173,8 +247,8 @@ def test_only_authors_checkbox_can_be_unchecked():
         close_driver(driver)
 
 
-def test_clear_filters_button_resets_all_inputs():
-    """Test that Clear Filters button resets all filter values"""
+def test_clear_filters_button_resets_all_inputs_and_url():
+    """Test that Clear Filters button resets all filter values and clears URL params"""
     driver = initialize_driver()
 
     try:
@@ -183,6 +257,8 @@ def test_clear_filters_button_resets_all_inputs():
 
         # Set various filter values
         driver.find_element("id", "search-query").send_keys("test")
+        driver.find_element("id", "filter-author").send_keys("Alice")
+        driver.find_element("id", "filter-tags").send_keys("uvl,spl")
         driver.find_element("id", "filter-features-min").send_keys("10")
         driver.find_element("id", "filter-features-max").send_keys("50")
         driver.find_element("id", "filter-models-min").send_keys("1")
@@ -195,11 +271,14 @@ def test_clear_filters_button_resets_all_inputs():
 
         # Verify all inputs are reset
         assert driver.find_element("id", "search-query").get_attribute("value") == ""
+        assert driver.find_element("id", "filter-author").get_attribute("value") == ""
+        assert driver.find_element("id", "filter-tags").get_attribute("value") == ""
         assert driver.find_element("id", "filter-features-min").get_attribute("value") == ""
         assert driver.find_element("id", "filter-features-max").get_attribute("value") == ""
         assert driver.find_element("id", "filter-models-min").get_attribute("value") == ""
         assert driver.find_element("id", "filter-year").get_attribute("value") == ""
         assert not driver.find_element("id", "filter-only-authors").is_selected()
+        assert urlparse(driver.current_url).query == ""
 
     finally:
         close_driver(driver)

@@ -11,7 +11,7 @@ import pytz
 from werkzeug.datastructures import MultiDict
 
 from app.features.dataset import routes as dataset_routes
-from app.features.dataset.models import DataSet
+from app.features.dataset.models import DataSet, DSMetaData
 from app.features.dataset.services import DatasetMetadataValidationError, DataSetService
 
 pytestmark = pytest.mark.unit
@@ -469,17 +469,17 @@ def test_dataset_download_and_view_count_methods():
     dataset.id = 42
 
     with (
-        patch("app.features.dataset.models.DSDownloadRecord.query") as mock_dl_query,
-        patch("app.features.dataset.models.DSViewRecord.query") as mock_view_query,
+        patch("app.features.dataset.models.DSDownloadRecord") as mock_dl,
+        patch("app.features.dataset.models.DSViewRecord") as mock_view,
     ):
-        mock_dl_query.filter_by.return_value.count.return_value = 5
-        mock_view_query.filter_by.return_value.count.return_value = 12
+        mock_dl.query.filter_by.return_value.count.return_value = 5
+        mock_view.query.filter_by.return_value.count.return_value = 12
 
         assert dataset.get_download_count() == 5
         assert dataset.get_view_count() == 12
 
-        mock_dl_query.filter_by.assert_called_once_with(dataset_id=42)
-        mock_view_query.filter_by.assert_called_once_with(dataset_id=42)
+        mock_dl.query.filter_by.assert_called_once_with(dataset_id=42)
+        mock_view.query.filter_by.assert_called_once_with(dataset_id=42)
 
 
 def test_dataset_to_dict_includes_download_and_view_counts():
@@ -572,3 +572,19 @@ def test_get_dataset_stats_service():
     assert stats["views"] == 10
     assert stats["downloads_per_month"] == {"2026-01": 3}
     assert stats["views_per_month"] == {"2026-01": 10}
+
+
+def test_published_at_is_set_when_doi_is_assigned_and_cleared_on_draft():
+    meta = DSMetaData(title="t", description="d")
+    assert meta.published_at is None
+
+    meta.dataset_doi = "10.1234/abc"
+    first = meta.published_at
+    assert first is not None
+
+    # Re-assigning a DOI must not move the original publication date.
+    meta.dataset_doi = "10.1234/abc-2"
+    assert meta.published_at == first
+
+    meta.dataset_doi = None
+    assert meta.published_at is None

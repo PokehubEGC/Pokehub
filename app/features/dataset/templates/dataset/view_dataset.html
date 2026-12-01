@@ -92,7 +92,14 @@
                 {% set views = dataset.get_view_count() %}
                 {% set downloads = dataset.get_download_count() %}
                 <div class="text-muted fs-7 mb-4 d-flex flex-wrap align-items-center gap-1">
-                    <span>{{ dataset.created_at.strftime('%b %d, %Y') }}</span>
+                    {% set published_at = dataset.ds_meta_data.published_at %}
+                    {% if published_at %}
+                        <span title="Creation date">Created {{ dataset.created_at.strftime('%b %d, %Y') }}</span>
+                        <span class="text-gray-400">·</span>
+                        <span title="Publication date">Published {{ published_at.strftime('%b %d, %Y') }}</span>
+                    {% else %}
+                        <span title="Creation date">Created {{ dataset.created_at.strftime('%b %d, %Y') }} (draft)</span>
+                    {% endif %}
                     <span class="text-gray-400">·</span>
                     <span>{{ hubfiles|length }} model{{ '' if hubfiles|length == 1 else 's' }}</span>
                     <span class="text-gray-400">·</span>
@@ -159,7 +166,11 @@
                     <label class="form-label fs-7 fw-bold text-muted text-uppercase mb-2">Tags</label>
                     <div class="d-flex flex-wrap gap-1">
                         {% for tag in dataset.ds_meta_data.tags.split(',') %}
-                            <span class="badge badge-light fw-normal">{{ tag.strip() }}</span>
+                            {% set clean_tag = tag.strip() %}
+                            {% if clean_tag %}
+                            <a href="{{ url_for('explore.index', tags=clean_tag) }}"
+                               class="badge badge-light fw-normal text-decoration-none">{{ clean_tag }}</a>
+                            {% endif %}
                         {% endfor %}
                     </div>
                 </div>
