@@ -63,14 +63,20 @@ class DSDownloadRecordRepository(BaseRepository):
         super().__init__(DSDownloadRecord)
 
     def the_record_exists(self, dataset: DataSet, user_cookie: str):
-        return self.model.query.filter_by(
-            user_id=current_user.id if current_user.is_authenticated else None,
-            dataset_id=dataset.id,
-            download_cookie=user_cookie,
-        ).first()
+        query = self.model.query.filter_by(dataset_id=dataset.id)
+        if current_user.is_authenticated:
+            query = query.filter_by(user_id=current_user.id)
+        else:
+            query = query.filter_by(user_id=None, download_cookie=user_cookie)
+        return query.with_for_update().first()
 
-    def create_new_record(self, dataset: DataSet, user_cookie: str) -> DSDownloadRecord:
+    def lock_dataset(self, dataset_id: int):
+        # Serialize the check and insert, even before the first record exists.
+        self.session.query(DataSet.id).filter_by(id=dataset_id).with_for_update().one()
+
+    def create_new_record(self, dataset: DataSet, user_cookie: str, *, commit=True) -> DSDownloadRecord:
         return self.create(
+            commit=commit,
             user_id=current_user.id if current_user.is_authenticated else None,
             dataset_id=dataset.id,
             download_date=datetime.now(pytz.utc),
