@@ -1,6 +1,5 @@
 name: Cambio / Actualización Interna
 description: Registra tareas de mantenimiento interno (documentación, CI/CD, DevOps, refactorización, configuración o tests)
-title: "[CHORE] - "
 labels: ["chore"]
 body:
   - type: dropdown

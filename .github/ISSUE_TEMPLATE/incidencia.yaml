@@ -1,6 +1,5 @@
 name: Reporte de Incidencia / Bug
 description: Crea un reporte para ayudarnos a identificar y solucionar errores en Pokéhub
-title: "[BUG] - "
 labels: ["bug"]
 body:
   - type: textarea
