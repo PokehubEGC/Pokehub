@@ -3,11 +3,12 @@ from enum import Enum
 from typing import List
 
 import pytz
-from flask import request
+from flask import has_request_context, request
 from flask_login import current_user
 from sqlalchemy import Boolean
 from sqlalchemy import Enum as SQLAlchemyEnum
 from sqlalchemy import event
+from sqlalchemy.orm import validates
 
 from app import db
 
@@ -83,6 +84,10 @@ class DSMetaData(db.Model):
     publication_type = db.Column(SQLAlchemyEnum(PublicationType))
     publication_doi = db.Column(db.String(120))
     dataset_doi = db.Column(db.String(120))
+    # When the dataset became public, i.e. when it got its DOI. Distinct from
+    # DataSet.created_at: a dataset can live as a draft and be published later.
+    # Maintained by the dataset_doi validator below; NULL while it is a draft.
+    published_at = db.Column(db.DateTime, nullable=True)
     # Zenodo's "conceptdoi": the permanent identifier of the whole version
     # lineage, which always resolves to its newest version. Every version of a
     # dataset shares it. Nullable: records published before this column existed,
@@ -101,6 +106,15 @@ class DSMetaData(db.Model):
     authors = db.relationship("Author", backref="ds_meta_data", lazy=True, cascade="all, delete")
     dataset_anonymous = db.Column(Boolean, default=False)
     metadata_synced = db.Column(Boolean, nullable=False, default=True)
+
+    @validates("dataset_doi")
+    def _track_publication_date(self, _key, value):
+        if value:
+            if self.published_at is None:
+                self.published_at = datetime.now(pytz.utc)
+        else:
+            self.published_at = None
+        return value
 
 
 class DataSet(db.Model):
@@ -272,7 +286,32 @@ class DataSet(db.Model):
             return None
         return self.ds_meta_data.publication_type.name.replace("_", " ").title()
 
+    def get_download_count(self) -> int:
+        """Total unique downloads recorded for this dataset.
+
+        Counted from DSDownloadRecord. The counter tracks unique downloads
+        (one per user or anonymous cookie session per dataset) to prevent
+        artificial inflation by repeated clicks.
+        """
+        return DSDownloadRecord.query.filter_by(dataset_id=self.id).count()
+
+    def get_view_count(self) -> int:
+        """Total unique views recorded for this dataset.
+
+        Counted from DSViewRecord. The counter tracks unique views
+        (one per user or anonymous cookie session per dataset) to reflect
+        unique audience reach.
+        """
+        return DSViewRecord.query.filter_by(dataset_id=self.id).count()
+
     def to_dict(self):
+        download_count = self.get_download_count()
+        view_count = self.get_view_count()
+        download_url = (
+            f'{request.host_url.rstrip("/")}/dataset/download/{self.id}'
+            if has_request_context()
+            else f"/dataset/download/{self.id}"
+        )
         return {
             "title": self.ds_meta_data.title,
             "id": self.id,
@@ -289,12 +328,16 @@ class DataSet(db.Model):
             "metadata_synced": self.ds_meta_data.metadata_synced,
             "tags": self.ds_meta_data.tags.split(",") if self.ds_meta_data.tags else [],
             "url": self.get_uvlhub_doi(),
-            "download": f'{request.host_url.rstrip("/")}/dataset/download/{self.id}',
+            "download": download_url,
             "zenodo": self.get_zenodo_url(),
             "files": [file.to_dict() for fm in self.feature_models for file in fm.hubfiles],
             "files_count": self.get_files_count(),
             "total_size_in_bytes": self.get_file_total_size(),
             "total_size_in_human_format": self.get_file_total_size_for_human(),
+            "download_count": download_count,
+            "downloads": download_count,
+            "view_count": view_count,
+            "views": view_count,
         }
 
     def get_zenodo_deposition(self) -> int:

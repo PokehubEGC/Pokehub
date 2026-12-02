@@ -7,8 +7,7 @@ import shutil
 import tempfile
 import unicodedata
 import uuid
-import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List, Optional
 from urllib import error as urllib_error
 from urllib import request as urllib_request
@@ -94,6 +93,7 @@ class DataSetService(BaseService):
         self.hubfiledownloadrecord_repository = HubfileDownloadRecordRepository()
         self.hubfilerepository = HubfileRepository()
         self.dsviewrecord_repostory = DSViewRecordRepository()
+        self.dsviewrecord_repository = self.dsviewrecord_repostory
         self.hubfileviewrecord_repository = HubfileViewRecordRepository()
         self.transfer_request_repository = DatasetTransferRequestRepository()
 
@@ -247,6 +247,16 @@ class DataSetService(BaseService):
 
     def get_top_5_datasets_by_feature_model_count(self) -> List[DataSet]:
         return self.repository.get_top_5_datasets_by_feature_model_count()
+
+    def get_trending_datasets(self, metric: str = "downloads", period: str = "week"):
+        if metric not in ("downloads", "views"):
+            metric = "downloads"
+        if period not in ("week", "month"):
+            period = "week"
+        # Record dates are stored as UTC without timezone information.
+        end = datetime.now(pytz.utc).replace(tzinfo=None)
+        start = end - timedelta(days=7 if period == "week" else 30)
+        return metric, period, self.repository.get_trending_datasets(metric, start, end)
 
     def count_feature_models(self, dataset_id: int) -> int:
         dataset = self.repository.get_by_id(dataset_id)
@@ -1559,17 +1569,23 @@ class DataSetService(BaseService):
                                                 arcname=os.path.join(dataset_dir, fmt, relative_path),
                                             )
 
+    @staticmethod
+    def build_download_archive(destination, entries):
+        """Write (source path, archive path) pairs and return the number of files."""
+        with ZipFile(destination, "w") as archive:
+            count = 0
+            for source, archive_path in entries:
+                archive.write(source, arcname=archive_path)
+                count += 1
+        return count
+
     def zip_from_storage(self, dataset, formats: Optional[List[str]] = None):
         dataset_base_path = os.path.join(
             os.getenv("WORKING_DIR", ""), "uploads", f"user_{dataset.user_id}", f"dataset_{dataset.id}"
         )
         selected_formats = self.resolve_download_formats(formats)
 
-        temp_dir = tempfile.mkdtemp()
-        zip_path = os.path.join(temp_dir, f"dataset_{dataset.id}.zip")
-        written_files = 0
-
-        with zipfile.ZipFile(zip_path, "w") as zipf:
+        def entries():
             for fmt in selected_formats:
                 format_path = os.path.join(dataset_base_path, fmt)
                 if not os.path.isdir(format_path):
@@ -1579,11 +1595,14 @@ class DataSetService(BaseService):
                     for filename in files:
                         file_path = os.path.join(subdir, filename)
                         arcname = os.path.join(fmt, os.path.relpath(file_path, format_path))
-                        zipf.write(file_path, arcname=arcname)
-                        written_files += 1
+                        yield file_path, arcname
 
+        temp_dir = tempfile.mkdtemp()
+        zip_path = os.path.join(temp_dir, f"dataset_{dataset.id}.zip")
+        written_files = self.build_download_archive(zip_path, entries())
         if written_files == 0:
             current_app.logger.warning(f"[ZIP] No files found for selected formats in dataset {dataset.id}")
+            shutil.rmtree(temp_dir)
             return None
 
         return zip_path
@@ -1663,6 +1682,27 @@ class DataSetService(BaseService):
             current_app.logger.exception(f"Error deleting dataset {dataset_id}: {exc}")
             raise DatasetMetadataUpdateError(f"Could not delete dataset: {str(exc)}")
 
+    def get_dataset_stats(self, dataset_id: int) -> dict:
+        """Return total and monthly statistics (downloads and views) for a dataset.
+
+        Both download and view metrics represent unique counts (one per user or anonymous
+        cookie session per dataset) as recorded in DSDownloadRecord and DSViewRecord.
+        """
+        dataset = self.get_or_404(dataset_id)
+        total_downloads = self.dsdownloadrecord_repository.count_by_dataset(dataset.id)
+        total_views = self.dsviewrecord_repository.count_by_dataset(dataset.id)
+        monthly_downloads = self.dsdownloadrecord_repository.get_monthly_downloads_by_dataset(dataset.id)
+        monthly_views = self.dsviewrecord_repository.get_monthly_views_by_dataset(dataset.id)
+        return {
+            "dataset_id": dataset.id,
+            "total_downloads": total_downloads,
+            "total_views": total_views,
+            "downloads": total_downloads,
+            "views": total_views,
+            "downloads_per_month": monthly_downloads,
+            "views_per_month": monthly_views,
+        }
+
 
 class AuthorService(BaseService):
     def __init__(self):
@@ -1681,18 +1721,41 @@ class DSDownloadRecordService(BaseService):
         return self.repository.create_new_record(dataset, user_cookie)
 
     def create_cookie(self, dataset: DataSet) -> str:
+        cookie, changed = self.record_downloads([dataset])
+        db.session.commit()
+        self.sync_download_metrics(changed)
+        return cookie
 
-        user_cookie = request.cookies.get("download_cookie")
-        if not user_cookie:
-            user_cookie = str(uuid.uuid4())
+    def record_downloads(self, datasets: list[DataSet]) -> tuple[str, list[DataSet]]:
+        """Stage one record per dataset for the caller's download transaction."""
+        cookie = request.cookies.get("download_cookie") or str(uuid.uuid4())
+        unique_datasets = {dataset.id: dataset for dataset in datasets}
+        changed = []
+        for dataset_id in sorted(unique_datasets):
+            self.repository.lock_dataset(dataset_id)
+            dataset = unique_datasets[dataset_id]
+            if not self.the_record_exists(dataset, cookie):
+                self.repository.create_new_record(dataset, cookie, commit=False)
+                changed.append(dataset)
 
-        existing_record = self.the_record_exists(dataset=dataset, user_cookie=user_cookie)
+        if changed:
+            self.statistics_service.increment_datasets_downloaded(len(changed), commit=False)
+        return cookie, changed
 
-        if not existing_record:
-            self.create_new_record(dataset=dataset, user_cookie=user_cookie)
-            self.statistics_service.increment_datasets_downloaded()
+    def sync_download_metrics(self, datasets: list[DataSet]):
+        for dataset in datasets:
+            try:
+                from app.features.elasticsearch.utils import update_dataset_metrics
 
-        return user_cookie
+                update_dataset_metrics(dataset)
+            except Exception as exc:
+                current_app.logger.warning(f"Could not update ES metrics after download: {exc}")
+
+    def count_by_dataset(self, dataset_id: int) -> int:
+        return self.repository.count_by_dataset(dataset_id)
+
+    def get_monthly_downloads_by_dataset(self, dataset_id: int) -> dict:
+        return self.repository.get_monthly_downloads_by_dataset(dataset_id)
 
 
 class DSMetaDataService(BaseService):
@@ -1728,8 +1791,20 @@ class DSViewRecordService(BaseService):
         if not existing_record:
             self.create_new_record(dataset=dataset, user_cookie=user_cookie)
             self.statistics_service.increment_datasets_viewed()
+            try:
+                from app.features.elasticsearch.utils import update_dataset_metrics
+
+                update_dataset_metrics(dataset)
+            except Exception as exc:
+                current_app.logger.warning(f"Could not update ES metrics after view: {exc}")
 
         return user_cookie
+
+    def count_by_dataset(self, dataset_id: int) -> int:
+        return self.repository.count_by_dataset(dataset_id)
+
+    def get_monthly_views_by_dataset(self, dataset_id: int) -> dict:
+        return self.repository.get_monthly_views_by_dataset(dataset_id)
 
 
 class DOIMappingService(BaseService):

@@ -5,7 +5,8 @@ from typing import List, Optional
 import pytz
 from flask_login import current_user
 from splent_framework.repositories.BaseRepository import BaseRepository
-from sqlalchemy import desc
+from sqlalchemy import desc, func
+from sqlalchemy.orm import joinedload
 
 from app.features.dataset.models import (
     Author,
@@ -62,19 +63,46 @@ class DSDownloadRecordRepository(BaseRepository):
         super().__init__(DSDownloadRecord)
 
     def the_record_exists(self, dataset: DataSet, user_cookie: str):
-        return self.model.query.filter_by(
-            user_id=current_user.id if current_user.is_authenticated else None,
-            dataset_id=dataset.id,
-            download_cookie=user_cookie,
-        ).first()
+        query = self.model.query.filter_by(dataset_id=dataset.id)
+        if current_user.is_authenticated:
+            query = query.filter_by(user_id=current_user.id)
+        else:
+            query = query.filter_by(user_id=None, download_cookie=user_cookie)
+        return query.with_for_update().first()
 
-    def create_new_record(self, dataset: DataSet, user_cookie: str) -> DSDownloadRecord:
+    def lock_dataset(self, dataset_id: int):
+        # Serialize the check and insert, even before the first record exists.
+        self.session.query(DataSet.id).filter_by(id=dataset_id).with_for_update().one()
+
+    def create_new_record(self, dataset: DataSet, user_cookie: str, *, commit=True) -> DSDownloadRecord:
         return self.create(
+            commit=commit,
             user_id=current_user.id if current_user.is_authenticated else None,
             dataset_id=dataset.id,
             download_date=datetime.now(pytz.utc),
             download_cookie=user_cookie,
         )
+
+    def count_by_dataset(self, dataset_id: int) -> int:
+        """Count unique download records for a specific dataset."""
+        return self.model.query.filter_by(dataset_id=dataset_id).count()
+
+    def get_monthly_downloads_by_dataset(self, dataset_id: int) -> dict:
+        """Return download counts grouped by month (YYYY-MM) for a dataset."""
+        bind = self.session.get_bind()
+        if bind and bind.dialect.name == "sqlite":
+            date_expr = func.strftime("%Y-%m", self.model.download_date)
+        else:
+            date_expr = func.date_format(self.model.download_date, "%Y-%m")
+
+        results = (
+            self.session.query(date_expr.label("ym"), func.count(self.model.id))
+            .filter(self.model.dataset_id == dataset_id)
+            .group_by("ym")
+            .order_by("ym")
+            .all()
+        )
+        return {ym: count for ym, count in results if ym}
 
 
 class DSMetaDataRepository(BaseRepository):
@@ -103,6 +131,27 @@ class DSViewRecordRepository(BaseRepository):
             view_date=datetime.now(pytz.utc),
             view_cookie=user_cookie,
         )
+
+    def count_by_dataset(self, dataset_id: int) -> int:
+        """Count unique view records for a specific dataset."""
+        return self.model.query.filter_by(dataset_id=dataset_id).count()
+
+    def get_monthly_views_by_dataset(self, dataset_id: int) -> dict:
+        """Return view counts grouped by month (YYYY-MM) for a dataset."""
+        bind = self.session.get_bind()
+        if bind and bind.dialect.name == "sqlite":
+            date_expr = func.strftime("%Y-%m", self.model.view_date)
+        else:
+            date_expr = func.date_format(self.model.view_date, "%Y-%m")
+
+        results = (
+            self.session.query(date_expr.label("ym"), func.count(self.model.id))
+            .filter(self.model.dataset_id == dataset_id)
+            .group_by("ym")
+            .order_by("ym")
+            .all()
+        )
+        return {ym: count for ym, count in results if ym}
 
 
 class DataSetRepository(BaseRepository):
@@ -226,6 +275,28 @@ class DataSetRepository(BaseRepository):
             .order_by(self.model.feature_model_count.desc())
             .order_by(desc(self.model.created_at))
             .limit(5)
+            .all()
+        )
+
+    def get_trending_datasets(self, metric: str, start: datetime, end: datetime, limit: int = 5):
+        record, date = {
+            "downloads": (DSDownloadRecord, DSDownloadRecord.download_date),
+            "views": (DSViewRecord, DSViewRecord.view_date),
+        }[metric]
+        activity = (
+            self.session.query(record.dataset_id, func.count(record.id).label("event_count"))
+            .filter(date >= start, date <= end)
+            .group_by(record.dataset_id)
+            .subquery()
+        )
+        return (
+            self.session.query(DataSet, activity.c.event_count)
+            .join(activity, activity.c.dataset_id == DataSet.id)
+            .join(DataSet.ds_meta_data)
+            .filter(DSMetaData.dataset_doi.isnot(None))
+            .options(joinedload(DataSet.ds_meta_data).selectinload(DSMetaData.authors))
+            .order_by(activity.c.event_count.desc(), DataSet.id.asc())
+            .limit(limit)
             .all()
         )
 

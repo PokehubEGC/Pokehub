@@ -1,0 +1,23 @@
+name: Nueva Issue / Funcionalidad
+description: Propón una nueva funcionalidad, mejora o tarea de desarrollo en Pokéhub
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: descripcion
+    attributes:
+      label: Descripción
+      description: Explica el objetivo de la issue, el contexto y qué problema o necesidad resuelve.
+      placeholder: Describe claramente la funcionalidad o tarea propuesta y los resultados esperados...
+    validations:
+      required: true
+
+  - type: textarea
+    id: checklist_cambios
+    attributes:
+      label: Checklist de cambios a realizar
+      description: Lista editable de tareas o criterios de aceptación. Puedes añadir, editar o eliminar ítems libremente.
+      value: |
+        - [ ] Primer cambio
+        - [ ] Segundo cambio
+    validations:
+      required: false

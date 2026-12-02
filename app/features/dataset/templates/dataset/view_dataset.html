@@ -89,12 +89,29 @@
                 </div>
 
                 {# Meta facts: single inline row #}
+                {% set views = dataset.get_view_count() %}
+                {% set downloads = dataset.get_download_count() %}
                 <div class="text-muted fs-7 mb-4 d-flex flex-wrap align-items-center gap-1">
-                    <span>{{ dataset.created_at.strftime('%b %d, %Y') }}</span>
+                    {% set published_at = dataset.ds_meta_data.published_at %}
+                    {% if published_at %}
+                        <span title="Creation date">Created {{ dataset.created_at.strftime('%b %d, %Y') }}</span>
+                        <span class="text-gray-400">·</span>
+                        <span title="Publication date">Published {{ published_at.strftime('%b %d, %Y') }}</span>
+                    {% else %}
+                        <span title="Creation date">Created {{ dataset.created_at.strftime('%b %d, %Y') }} (draft)</span>
+                    {% endif %}
                     <span class="text-gray-400">·</span>
                     <span>{{ hubfiles|length }} model{{ '' if hubfiles|length == 1 else 's' }}</span>
                     <span class="text-gray-400">·</span>
                     <span>{{ dataset.get_file_total_size_for_human() }}</span>
+                    <span class="text-gray-400">·</span>
+                    <span title="Total views (unique)" data-bs-toggle="tooltip">
+                        <i class="ki-duotone ki-eye fs-7 align-middle me-1"><span class="path1"></span><span class="path2"></span><span class="path3"></span></i>{{ views }} view{{ '' if views == 1 else 's' }}
+                    </span>
+                    <span class="text-gray-400">·</span>
+                    <span title="Total downloads (unique)" data-bs-toggle="tooltip">
+                        <i class="ki-duotone ki-folder-down fs-7 align-middle me-1"><span class="path1"></span><span class="path2"></span></i>{{ downloads }} download{{ '' if downloads == 1 else 's' }}
+                    </span>
                 </div>
 
                 {% if hubfiles|length > 0 %}
@@ -149,7 +166,11 @@
                     <label class="form-label fs-7 fw-bold text-muted text-uppercase mb-2">Tags</label>
                     <div class="d-flex flex-wrap gap-1">
                         {% for tag in dataset.ds_meta_data.tags.split(',') %}
-                            <span class="badge badge-light fw-normal">{{ tag.strip() }}</span>
+                            {% set clean_tag = tag.strip() %}
+                            {% if clean_tag %}
+                            <a href="{{ url_for('explore.index', tags=clean_tag) }}"
+                               class="badge badge-light fw-normal text-decoration-none">{{ clean_tag }}</a>
+                            {% endif %}
                         {% endfor %}
                     </div>
                 </div>
@@ -299,6 +320,10 @@
             <span class="text-muted small ms-1" id="workbench-counter">
                 {% if selected_file %}— / {{ hubfiles|length }}{% else %}— / {{ hubfiles|length }}{% endif %}
             </span>
+            {% if selected_file %}
+                <button type="button" class="btn btn-sm btn-light" id="workbench-cart-button"
+                        data-model-cart-id="{{ selected_file.id }}" disabled>Add to cart</button>
+            {% endif %}
 
         </div>
     </div>
@@ -1343,6 +1368,7 @@ function selectModel(fileId) {
 function applyFileUi(model) {
     if (!model) return;
     document.getElementById('model-picker-current').textContent = model.name;
+    document.getElementById('workbench-cart-button').dataset.modelCartId = model.id;
     const idx = WORKBENCH.models.findIndex(m => m.id === model.id);
     document.getElementById('workbench-counter').textContent = `${idx + 1} / ${WORKBENCH.models.length}`;
     const sizeEl = document.getElementById('workbench-uvl-size');

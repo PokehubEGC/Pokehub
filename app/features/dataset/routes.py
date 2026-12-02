@@ -2121,13 +2121,19 @@ def api_list_datasets():
         description: Page number
         required: false
         default: 1
+      - name: per_page
+        in: query
+        type: integer
+        description: Number of items per page
+        required: false
+        default: 5
     responses:
       200:
         description: Paginated list of datasets
     """
 
     page = request.args.get("page", 1, type=int)
-    per_page = 5
+    per_page = request.args.get("per_page", 5, type=int)
 
     pagination = dataset_service.paginate(page=page, per_page=per_page)
     items = [ds.to_dict() for ds in pagination.items]
@@ -2264,6 +2270,35 @@ def api_dataset_summary(dataset_id):
             "created_at": dataset.created_at.isoformat(),
         }
     )
+
+
+@dataset_bp.route("/api/v1/datasets/<int:dataset_id>/stats", methods=["GET"])
+@require_api_key("read_dataset")
+def api_dataset_stats(dataset_id):
+    """
+    Get dataset statistics (total & monthly downloads and views)
+    ---
+    tags:
+      - Datasets
+    security:
+      - ApiKeyAuth: []
+    parameters:
+      - name: dataset_id
+        in: path
+        type: integer
+        required: true
+        description: ID of the dataset to retrieve statistics for
+    responses:
+      200:
+        description: Dataset statistics (unique downloads and views, total and per month)
+      404:
+        description: Dataset not found
+    """
+    dataset = dataset_service.get_by_id(dataset_id)
+    if not dataset:
+        return jsonify({"error": "Dataset not found"}), 404
+    stats = dataset_service.get_dataset_stats(dataset_id)
+    return jsonify(stats)
 
 
 @dataset_bp.route("/api/v1/datasets/<int:dataset_id>/files", methods=["GET"])

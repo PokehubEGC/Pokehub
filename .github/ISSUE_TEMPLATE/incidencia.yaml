@@ -1,0 +1,75 @@
+name: Incidencia / Bug
+description: Crea un reporte para ayudarnos a identificar y solucionar errores en Pokéhub
+labels: ["bug"]
+body:
+  - type: textarea
+    id: descripcion
+    attributes:
+      label: Descripción
+      description: Describe de forma clara y concisa en qué consiste el problema o la incidencia encontrada en el hub.
+      placeholder: Explica qué está fallando y en qué parte de Pokéhub ocurre el error...
+    validations:
+      required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        ### Entorno
+        Especifica el entorno donde ha ocurrido el problema para ayudarnos a replicarlo.
+
+  - type: input
+    id: sistema_operativo
+    attributes:
+      label: "Entorno: Sistema Operativo"
+      description: Sistema operativo en el que se ha detectado la incidencia.
+      placeholder: "ej. Windows 11, Ubuntu 24.04"
+    validations:
+      required: true
+
+  - type: input
+    id: navegador_cliente
+    attributes:
+      label: "Entorno: Navegador / Cliente"
+      description: Navegador web o cliente API utilizado.
+      placeholder: "ej. Opera GX, Chrome, Postman"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: "Entorno: Versión"
+      description: Versión de la aplicación, rama o hash del commit donde ocurre el problema.
+      placeholder: "ej. v1.0.0, commit #abc1234"
+    validations:
+      required: false
+
+  - type: textarea
+    id: pasos_reproducir
+    attributes:
+      label: Pasos para reproducirlo
+      description: Enumera los pasos exactos para llegar al error.
+      placeholder: |
+        1. Ir a '...'
+        2. Ejecutar / Hacer clic en '...'
+        3. Ver el error
+    validations:
+      required: true
+
+  - type: textarea
+    id: respuesta_obtenida
+    attributes:
+      label: Respuesta obtenida
+      description: Explica qué ha ocurrido exactamente o qué mensaje de error ha devuelto el sistema.
+      placeholder: Describe el error observado, código de estado HTTP o traza de consola...
+    validations:
+      required: true
+
+  - type: textarea
+    id: respuesta_esperada
+    attributes:
+      label: Respuesta esperada
+      description: Explica qué debería haber ocurrido en condiciones normales.
+      placeholder: Describe el comportamiento correcto que esperabas obtener...
+    validations:
+      required: true
