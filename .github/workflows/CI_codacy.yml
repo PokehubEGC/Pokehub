@@ -46,7 +46,7 @@ jobs:
 
     - name: Run tests with coverage
       run: |
-        coverage run -m pytest app/features/ --ignore-glob='*selenium*'
+        coverage run -m pytest app/features/
         coverage xml
       env:
         FLASK_ENV: testing
