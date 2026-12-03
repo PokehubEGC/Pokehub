@@ -43,11 +43,17 @@ class DataSetSeeder(BaseSeeder):
         seeded_ds_meta_data = self.seed(ds_meta_data_list)
 
         # Create Author instances and associate with DSMetaData
+        seeded_orcids = (
+            "0000-0002-1694-233X",
+            "0000-0002-9079-593X",
+            "0000-0003-1415-9269",
+            "0000-0001-5000-0007",
+        )
         authors = [
             Author(
                 name=f"Author {i+1}",
                 affiliation=f"Affiliation {i+1}",
-                orcid=f"0000-0000-0000-000{i}",
+                orcid=seeded_orcids[i],
                 ds_meta_data_id=seeded_ds_meta_data[i % 4].id,
             )
             for i in range(4)
