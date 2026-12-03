@@ -69,8 +69,9 @@ async function handleGithubUpload(e) {
         return;
     }
 
-    // Check if it's a file or folder
-    const isFile = path.toLowerCase().endsWith('.uvl');
+    // Check if it's a file or folder (supports both .uvl and .json files)
+    const lowerPath = path.toLowerCase();
+    const isFile = lowerPath.endsWith('.uvl') || lowerPath.endsWith('.json');
 
     if (isFile) {
         // Handle single file download
@@ -153,6 +154,10 @@ async function handleFolderSelection(repoUrl, branch, folderPath, statusDiv, upl
     uploadBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Listing files...';
     showStatus(statusDiv, 'Fetching files from GitHub...', 'info');
 
+    const zoneEl = document.getElementById('uvl_dropzone');
+    const datasetKind = zoneEl?.dataset.datasetKind || 'uvl';
+    const fileExt = zoneEl?.dataset.fileExt || '.uvl';
+
     try {
         const response = await fetch('/hubfile/list-github-files', {
             method: 'POST',
@@ -164,6 +169,7 @@ async function handleFolderSelection(repoUrl, branch, folderPath, statusDiv, upl
                 github_url: repoUrl,
                 branch: branch,
                 folder_path: folderPath,
+                dataset_kind: datasetKind,
             }),
         });
 
@@ -182,12 +188,12 @@ async function handleFolderSelection(repoUrl, branch, folderPath, statusDiv, upl
         }
 
         if (!data.files || data.files.length === 0) {
-            showStatus(statusDiv, '❌ No .uvl files found in this folder', 'error');
+            showStatus(statusDiv, `❌ No ${fileExt} files found in this folder`, 'error');
             return;
         }
 
         // Show file list with checkboxes
-        showFileList(data.files, repoUrl, branch, folderPath, statusDiv, uploadBtn, fileListContainer);
+        showFileList(data.files, repoUrl, branch, folderPath, statusDiv, uploadBtn, fileListContainer, fileExt);
 
     } catch (error) {
         console.error('Error listing files:', error);
@@ -198,7 +204,7 @@ async function handleFolderSelection(repoUrl, branch, folderPath, statusDiv, upl
     }
 }
 
-function showFileList(files, repoUrl, branch, folderPath, statusDiv, uploadBtn, fileListContainer) {
+function showFileList(files, repoUrl, branch, folderPath, statusDiv, uploadBtn, fileListContainer, fileExt = '.uvl') {
     const fileListDiv = document.getElementById('github_file_list');
     fileListDiv.innerHTML = '';
 
@@ -238,7 +244,7 @@ function showFileList(files, repoUrl, branch, folderPath, statusDiv, uploadBtn, 
         await downloadSelectedFiles(selectedFiles, repoUrl, branch, folderPath, statusDiv, uploadBtn, fileListContainer);
     });
 
-    showStatus(statusDiv, `Found ${files.length} .uvl file(s). Select which ones to download.`, 'info');
+    showStatus(statusDiv, `Found ${files.length} ${fileExt} file(s). Select which ones to download.`, 'info');
 }
 
 async function downloadSelectedFiles(selectedFiles, repoUrl, branch, folderPath, statusDiv, uploadBtn, fileListContainer) {
@@ -252,9 +258,9 @@ async function downloadSelectedFiles(selectedFiles, repoUrl, branch, folderPath,
     try {
         for (const fileName of selectedFiles) {
             try {
-                const filePath = folderPath.endsWith('/')
-                    ? `${folderPath}${fileName}`
-                    : `${folderPath}/${fileName}`;
+                const filePath = folderPath.endsWith(`/${fileName}`) || folderPath === fileName
+                    ? folderPath
+                    : (folderPath.endsWith('/') ? `${folderPath}${fileName}` : `${folderPath}/${fileName}`);
 
                 const response = await fetch('/hubfile/upload-github', {
                     method: 'POST',

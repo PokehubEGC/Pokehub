@@ -39,11 +39,12 @@ class PokehubSeeder(BaseSeeder):
         ]
         seeded_ds_meta_data = self.seed(ds_meta_data_list)
 
+        seeded_orcids = ("0000-0002-1825-0097", "0000-0001-5109-3700")
         authors = [
             Author(
                 name=f"Pokéhub Trainer {i + 1}",
                 affiliation="Pokémon League",
-                orcid=f"0000-0000-0000-100{i}",
+                orcid=seeded_orcids[i],
                 ds_meta_data_id=seeded_ds_meta_data[i].id,
             )
             for i in range(2)

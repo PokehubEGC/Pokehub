@@ -55,7 +55,95 @@ def test_pokehub_index_removed_and_upload_page_renders(test_client):
     resp = test_client.get("/pokehub/upload")
     assert resp.status_code == 200
     assert b"Upload Pok\xc3\xa9hub JSON files" in resp.data
+    assert b"Upload UVL files" not in resp.data
     assert b".json,.zip" in resp.data
+    assert b"models/feature.uvl" not in resp.data
+    assert b"teams/team1.json" in resp.data
+    test_client.get("/logout", follow_redirects=True)
+
+
+def test_pokehub_seeded_orcids_have_valid_checksum():
+    import inspect
+
+    from app.features.dataset.services import DataSetService
+    from app.features.pokehub.seeders import PokehubSeeder
+
+    source = inspect.getsource(PokehubSeeder.run)
+    svc = DataSetService()
+    for orcid in ("0000-0002-1825-0097", "0000-0001-5109-3700"):
+        assert orcid in source
+        assert svc._validate_orcid_format(orcid) == orcid
+
+
+def test_github_import_supports_single_json_file_and_blob_url(test_client, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    _login(test_client)
+
+    class _MockResponse:
+        def __init__(self, status_code=200, content=b"", json_data=None):
+            self.status_code = status_code
+            self.content = content
+            self._json_data = json_data
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                import requests
+
+                err = requests.exceptions.HTTPError(response=self)
+                raise err
+
+        def json(self):
+            return self._json_data
+
+    valid_bytes = _valid_team_bytes()
+
+    # 1. /hubfile/upload-github with full GitHub blob URL in path
+    with patch("app.features.hubfile.routes.requests.get", return_value=_MockResponse(200, content=valid_bytes)) as m:
+        resp = test_client.post(
+            "/hubfile/upload-github",
+            json={
+                "github_url": "https://github.com/PokehubEGC/Pokehub",
+                "branch": "uvlhub-into-a-jsonhub",
+                "file_path": (
+                    "https://github.com/PokehubEGC/Pokehub/blob/uvlhub-into-a-jsonhub/"
+                    "app/features/pokehub/json_examples/team1.json"
+                ),
+            },
+        )
+        assert resp.status_code == 200
+        body = resp.get_json()
+        assert body["message"] == "JSON uploaded successfully from GitHub"
+        assert body["filename"].endswith("_team1.json")
+        called_url = m.call_args[0][0]
+        assert called_url == (
+            "https://raw.githubusercontent.com/PokehubEGC/Pokehub/uvlhub-into-a-jsonhub/"
+            "app/features/pokehub/json_examples/team1.json"
+        )
+
+    # 2. /hubfile/list-github-files pointing directly to a single .json file
+    single_file_api_resp = _MockResponse(
+        200,
+        json_data={
+            "type": "file",
+            "name": "team1.json",
+            "path": "app/features/pokehub/json_examples/team1.json",
+        },
+    )
+    with patch("app.features.hubfile.routes.requests.get", return_value=single_file_api_resp):
+        list_resp = test_client.post(
+            "/hubfile/list-github-files",
+            json={
+                "github_url": "https://github.com/PokehubEGC/Pokehub",
+                "branch": "uvlhub-into-a-jsonhub",
+                "folder_path": "app/features/pokehub/json_examples/team1.json",
+                "dataset_kind": "pokehub",
+            },
+        )
+        assert list_resp.status_code == 200
+        list_body = list_resp.get_json()
+        assert list_body["files"] == ["team1.json"]
+        assert list_body["is_single_file"] is True
+
     test_client.get("/logout", follow_redirects=True)
 
 

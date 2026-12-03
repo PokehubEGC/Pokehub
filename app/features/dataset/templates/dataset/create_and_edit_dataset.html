@@ -58,7 +58,7 @@
                         <!--end::Icon-->
                         <!--begin::Label-->
                         <div class="stepper-label">
-                            <h3 class="stepper-title">Upload UVL files</h3>
+                            <h3 class="stepper-title">{{ upload_step_title | default('Upload UVL files', true) }}</h3>
                             <div id="step_2_summary" class="stepper-desc fw-semibold"></div>
                         </div>
                         <!--end::Label-->
@@ -210,7 +210,7 @@
             
                                 <!--begin::Col-->
                                     <!--begin::Dropzone-->
-                            <div class="dropzone dropzone-queue mb-2" id="uvl_dropzone" data-accepted-files="{{ accepted_files | default('.uvl,.json,.zip', true) }}">
+                            <div class="dropzone dropzone-queue mb-2" id="uvl_dropzone" data-accepted-files="{{ accepted_files | default('.uvl,.json,.zip', true) }}" data-dataset-kind="{{ dataset_kind | default('uvl', true) }}" data-file-label="{{ upload_file_label | default('UVL file', true) }}" data-file-ext="{{ upload_file_ext | default('.uvl', true) }}">
                                         <!--begin::Controls-->
                                 <div class="dropzone-panel mb-lg-0 mb-2">
                                     <a class="dropzone-select btn btn-sm btn-primary me-2">Attach files</a>
@@ -254,7 +254,7 @@
                                 <div class="col-md-6">
                                     <label class="form-label required">Path (file or folder)</label>
                                     <input type="text" id="github_path" class="form-control" 
-                                        placeholder="models/feature.uvl or models/" />
+                                        placeholder="{{ github_path_placeholder | default('models/feature.uvl or models/', true) }}" />
                                 </div>
                             </div>
                             

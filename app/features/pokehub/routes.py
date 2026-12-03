@@ -113,6 +113,9 @@ def create_pokehub_dataset():
             "Attach .json Pokémon team files, or a .zip containing folders — "
             "the folder structure inside the zip is kept in your dataset."
         ),
+        upload_file_label="JSON team file",
+        upload_file_ext=".json",
+        github_path_placeholder="teams/team1.json or teams/",
         preloaded_temp_files=[],
     )
 

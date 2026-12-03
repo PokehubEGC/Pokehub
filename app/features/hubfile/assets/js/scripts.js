@@ -180,16 +180,18 @@ document.addEventListener("DOMContentLoaded", function () {
         paginationContainer.appendChild(nextButton);
     }
 
+    const fileLabel = zoneEl.dataset.fileLabel || "UVL file";
+
     function updateStep2Summary() {
         const step2SummaryDiv = document.getElementById("step_2_summary");
         const fileCount = myDropzone.files.length;
         if (fileCount > 0) {
             step2SummaryDiv.innerHTML = `
                 <span class="badge badge-circle badge-outline badge-primary">${fileCount}</span>
-                UVL file${fileCount > 1 ? "s" : ""} uploaded
+                ${fileLabel}${fileCount > 1 ? "s" : ""} uploaded
             `;
         } else {
-            step2SummaryDiv.innerHTML = "No UVL files uploaded yet";
+            step2SummaryDiv.innerHTML = `No ${fileLabel}s uploaded yet`;
         }
     }
 
