@@ -51,6 +51,8 @@ from app.features.hubfile.repositories import (
 from app.features.hubfile.services import UploadIngestService
 from app.features.statistics.services import StatisticsService
 from app.features.zenodo.services import ZenodoUnavailableError
+import shutil
+from app.features.hubfile.ingest_service import CommonIngestService
 
 logger = logging.getLogger(__name__)
 ORCID_REGEX = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[0-9X]$")
@@ -1865,7 +1867,6 @@ class LocalDatasetService:
 
             publication_type = PublicationType(publication_type_id) if publication_type_id else None
 
-            # Create DSMetaData
             ds_meta = self.dsmetadata_service.create(
                 title=title,
                 description=description,
@@ -1876,11 +1877,9 @@ class LocalDatasetService:
             )
             self.logger.info(f"[LOCAL] DSMetaData created with ID: {ds_meta.id}")
 
-            # Create DataSet
             dataset = self.dataset_service.create(commit=False, user_id=current_user.id, ds_meta_data_id=ds_meta.id)
             self.logger.info(f"[LOCAL] DataSet created with ID: {dataset.id}")
 
-            # Create authors
             i = 0
             while True:
                 name = form.get(f"authors[{i}][name]")
@@ -1898,20 +1897,37 @@ class LocalDatasetService:
                 self.logger.info(f"[LOCAL] Author #{i} added: {name}, {affiliation}, {orcid}")
                 i += 1
 
-            # Commit to DB
             db.session.commit()
             self.logger.info(f"[LOCAL] Dataset {dataset.id} committed to DB")
 
-            ingest = UploadIngestService(self.logger)
+            ingest = CommonIngestService(self.logger)
             ingest_root = temp_root or current_user.temp_folder()
-            stage_dir, staged_uvls = ingest.prepare_uvls(ingest_root)
-            self.logger.info(f"[LOCAL] {len(staged_uvls)} UVLs listos en {stage_dir}")
+            ingest_result = ingest.ingest_from_temp_folder(ingest_root)
 
-            created_fms = self.feature_model_service.create_from_uvl_files(dataset, base_dir=stage_dir)
+            if not ingest_result.stage_path or not ingest_result.staged_paths:
+                reasons = "; ".join(f"{r.filename}: {r.reason}" for r in ingest_result.rejected)
+                raise ValueError(
+                    f"No se pudo importar ningún modelo válido. {reasons}"
+                    if reasons
+                    else "No se encontraron archivos de modelos válidos para importar."
+                )
+
+            self.logger.info(
+                f"[LOCAL] {len(ingest_result.staged_paths)} modelos listos en {ingest_result.stage_path} "
+                f"({len(ingest_result.rejected)} rechazados)"
+            )
+
+            try:
+                created_fms = self.feature_model_service.create_from_uvl_files(
+                    dataset, base_dir=ingest_result.stage_path
+                )
+            finally:
+                shutil.rmtree(ingest_result.stage_path, ignore_errors=True)
+
             dataset.feature_model_count = len(created_fms)
             db.session.commit()
 
-            return dataset, ds_meta, created_fms
+            return dataset, ds_meta, created_fms, ingest_result
 
         except Exception as exc:
             db.session.rollback()

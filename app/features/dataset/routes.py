@@ -131,7 +131,6 @@ def create_dataset():
     if request.method == "POST":
         dataset_type = request.form.get("dataset_type", "draft")
 
-        # 1. Create the local dataset
         local_service = LocalDatasetService(
             dsmetadata_service,
             dataset_service,
@@ -140,11 +139,23 @@ def create_dataset():
             logger,
         )
         try:
-            dataset, ds_meta, created_fms = local_service.create_local_dataset(request.form, current_user)
+            dataset, ds_meta, created_fms, ingest_result = local_service.create_local_dataset(
+                request.form, current_user
+            )
         except Exception as exc:
             return jsonify({"error": f"Error creating dataset: {str(exc)}"}), 400
 
-        # 2. Draft -> stop here
+        def _serialize_paths(obj):
+            if isinstance(obj, dict):
+                return {k: _serialize_paths(v) for k, v in obj.items()}
+            if isinstance(obj, list):
+                return [_serialize_paths(v) for v in obj]
+            if hasattr(obj, "__fspath__"):
+                return str(obj)
+            return obj
+
+        ingest_summary = _serialize_paths(ingest_result.to_dict())
+
         if dataset_type == "draft":
             shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
             return (
@@ -152,17 +163,18 @@ def create_dataset():
                     {
                         "message": "Dataset created locally (draft).",
                         "dataset_id": dataset.id,
+                        **ingest_summary,
                     }
                 ),
                 200,
             )
 
-        # 3. Zenodo
         if dataset_type in {"zenodo", "zenodo_anonymous"}:
             zenodo_service_facade = ZenodoDatasetService(zenodo_service, dataset_service, logger)
             try:
                 doi = zenodo_service_facade.upload_to_zenodo(dataset, ds_meta, dataset_type, current_user)
             except Exception as exc:
+                shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
                 return (
                     jsonify(
                         {
@@ -170,12 +182,12 @@ def create_dataset():
                                 f"Dataset created locally (ID: {dataset.id}), " f"but Zenodo upload failed: {exc}"
                             ),
                             "dataset_id": dataset.id,
+                            **ingest_summary,
                         }
                     ),
                     200,
                 )
 
-            # 4. Indexing
             indexing_service = IndexingService(index_dataset, index_hubfile, logger)
             try:
                 dataset = dataset_service.get_by_id(dataset.id)  # refreshed after Zenodo
@@ -183,12 +195,14 @@ def create_dataset():
             except Exception as exc:
                 logger.warning(f"[UPLOAD] Dataset {dataset.id} created and uploaded, but indexing failed: {exc}")
 
+            shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
             return (
                 jsonify(
                     {
                         "message": "Dataset created and uploaded to Zenodo.",
                         "dataset_id": dataset.id,
                         "doi": doi,
+                        **ingest_summary,
                     }
                 ),
                 200,

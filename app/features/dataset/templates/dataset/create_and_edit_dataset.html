@@ -13,6 +13,50 @@
 
 {% block content %}
 
+<style>
+    .uvl-dropzone-area {
+        background-color: #16191d !important;
+        border: 2px dashed #323842 !important;
+        border-radius: 10px !important;
+        padding: 2rem 1.5rem !important;
+        transition: border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .uvl-dropzone-area:hover,
+    .uvl-dropzone-area.dz-drag-hover {
+        border-color: #1677ff !important;
+        background-color: rgba(22, 119, 255, 0.06) !important;
+    }
+
+    .uvl-dropzone-icon {
+        width: 52px;
+        height: 52px;
+        margin: 0 auto;
+        border-radius: 50%;
+        background-color: rgba(22, 119, 255, 0.14);
+        color: #3b82f6;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .uvl-dropzone-area .dropzone-items:not(:empty) {
+        border-top: 1px solid #2a2f37;
+        padding-top: 0.75rem;
+    }
+
+    .uvl-dropzone-area .dropzone-item {
+        background-color: #1e2228 !important;
+        border: 1px solid #2e343e;
+        border-radius: 6px;
+        padding: 0.45rem 0.75rem;
+        margin-top: 0.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+</style>
+
 <div class="stepper stepper-pills stepper-column d-flex flex-column flex-xl-row flex-row-fluid gap-10" id="stepper_upload_dataset">
     <!--begin::Aside-->
     <div class="card d-flex justify-content-center justify-content-xl-start flex-row-auto w-100 w-xl-300px w-xxl-400px">
@@ -205,36 +249,47 @@
                     <div class="mb-0 fv-row">
 
                         <form class="form" action="#" method="post">
-                            <!--begin::Input group-->
-            
-                                <!--begin::Col-->
-                                    <!--begin::Dropzone-->
-                            <div class="dropzone dropzone-queue mb-2" id="uvl_dropzone">
-                                        <!--begin::Controls-->
-                                <div class="dropzone-panel mb-lg-0 mb-2">
-                                    <a class="dropzone-select btn btn-sm btn-primary me-2">Attach files</a>
-                                    <a id="clear-all-btn" href="javascript:void(0)" class="btn btn-sm btn-danger">Clear all</a>
+                            <!--begin::Dropzone-->
+                            <div class="dropzone dropzone-queue uvl-dropzone-area mb-3" id="uvl_dropzone">
+                                <!--begin::Visual Drop Area-->
+                                <div class="text-center">
+                                    <div class="uvl-dropzone-icon mb-3">
+                                        <i class="bi bi-cloud-arrow-up fs-1"></i>
+                                    </div>
+                                    <div class="fw-semibold text-gray-900 fs-5 mb-1">
+                                        Drag &amp; drop your UVL files or ZIP archives here
+                                    </div>
+                                    <span class="text-muted small d-block mb-4">
+                                        Attach <strong>.uvl</strong> files, or a <strong>.zip</strong> containing folders &mdash; the folder structure inside the zip is kept in your dataset.
+                                    </span>
+
+                                    <!--begin::Controls-->
+                                    <div class="dropzone-panel d-flex justify-content-center gap-2 mb-0">
+                                        <a class="dropzone-select btn btn-sm btn-primary">Attach files</a>
+                                        <a id="clear-all-btn" href="javascript:void(0)" class="btn btn-sm btn-danger">Clear all</a>
+                                    </div>
+                                    <!--end::Controls-->
                                 </div>
-                                <span class="text-muted small d-block mb-2">
-                                    Attach .uvl files, or a .zip containing folders - the folder structure inside the zip is kept in your dataset.
-                                </span>
-                                <!--end::Controls-->
-                                <div class="dropzone-items wm-200px">
+                                <!--end::Visual Drop Area-->
+
+                                <div class="dropzone-items wm-200px mt-3">
                                     <div class="dropzone-item" style="display:none">
-                                                <!--begin::File-->
+                                        <!--begin::File-->
                                         <div class="dropzone-file">
                                             <div class="dropzone-filename">
                                                 <span data-dz-name></span>
                                             </div>
                                         </div>
-                                                <!--begin::Toolbar-->
+                                        <!--begin::Toolbar-->
                                         <div class="dropzone-toolbar">
                                             <span class="dropzone-delete" data-dz-remove><i class="bi bi-x fs-1"></i></span>
                                         </div>
                                     </div>
                                 </div>
                             </div>
+                            <!--end::Dropzone-->
                         </form>
+
                         <!-- GitHub Upload Section -->
                         <div class="separator my-5"></div>
                         <div class="mb-5">

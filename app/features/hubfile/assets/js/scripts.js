@@ -5,14 +5,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const id = "#uvl_dropzone";
     const zoneEl = document.querySelector(id);
-
-    // Template de preview
     const previewNode = zoneEl.querySelector(".dropzone-item");
     previewNode.id = "";
     const previewTemplate = previewNode.parentNode.innerHTML;
     previewNode.parentNode.removeChild(previewNode);
 
-    // Crear Dropzone
     window.myDropzone = new Dropzone(id, {
         url: "/hubfile/upload",
         autoProcessQueue: true,
