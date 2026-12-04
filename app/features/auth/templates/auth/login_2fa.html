@@ -1,0 +1,45 @@
+{% extends "base_template.html" %}
+{% set title = "Two-factor authentication" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8 col-lg-6">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title fw-bold">Two-factor authentication</h3>
+            </div>
+            <div class="card-body">
+                <p class="text-muted mb-4">
+                    Open your authenticator app (Google Authenticator, Aegis, ...) and enter the
+                    6-digit code it shows for this account.
+                </p>
+                <form method="post" action="{{ url_for('auth.login_two_factor') }}" novalidate>
+                    {{ form.hidden_tag() }}
+
+                    <div class="mb-4">
+                        {{ form.code.label(class="form-label fw-semibold") }}
+                        {{ form.code(class="form-control", placeholder="123456") }}
+                        {% for error in form.code.errors %}
+                            <div class="text-danger small mt-1">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    {% if error %}
+                    <div class="alert alert-danger d-flex align-items-center p-3 mb-4">
+                        <i class="ki-duotone ki-shield-alert fs-2 me-3">
+                            <span class="path1"></span><span class="path2"></span>
+                        </i>
+                        <div>{{ error }}</div>
+                    </div>
+                    {% endif %}
+
+                    <div class="d-flex align-items-center gap-3">
+                        {{ form.submit(class="btn btn-primary") }}
+                        <a href="{{ url_for('auth.logout') }}" class="text-muted">Cancel</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

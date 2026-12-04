@@ -1,0 +1,63 @@
+{% extends "base_template.html" %}
+{% set title = "Enable two-factor authentication" %}
+
+{% block breadcrumb %}
+<ol class="breadcrumb text-muted fs-6 fw-semibold">
+    <li class="breadcrumb-item"><a href="/" class="">Home</a></li>
+    <li class="breadcrumb-item"><a href="{{ url_for('profile.edit_profile') }}" class="">Edit profile</a></li>
+    <li class="breadcrumb-item text-muted">Two-factor authentication</li>
+</ol>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8 col-lg-6">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title fw-bold">Enable two-factor authentication</h3>
+            </div>
+            <div class="card-body">
+                <ol class="mb-4 ps-4">
+                    <li class="mb-2">Scan this QR code with an authenticator app (Google Authenticator, Aegis, FreeOTP, ...).</li>
+                    <li>Enter the 6-digit code the app shows to confirm the setup.</li>
+                </ol>
+
+                <div class="text-center mb-4">
+                    <img src="{{ qr_code }}" alt="QR code for your authenticator app" width="220" height="220" class="border rounded p-2 bg-white">
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label fw-semibold">Can't scan it? Enter this key manually</label>
+                    <div class="form-control font-monospace" style="background-color: #f8f9fa; word-break: break-all;">{{ secret }}</div>
+                </div>
+
+                <form method="post" action="{{ url_for('profile.two_factor_setup') }}" novalidate>
+                    {{ form.hidden_tag() }}
+
+                    <div class="mb-4">
+                        {{ form.code.label(class="form-label fw-semibold") }}
+                        {{ form.code(class="form-control", placeholder="123456") }}
+                        {% for error in form.code.errors %}
+                            <div class="text-danger small mt-1">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    {% if error %}
+                    <div class="alert alert-danger d-flex align-items-center p-3 mb-4">
+                        <i class="ki-duotone ki-shield-alert fs-2 me-3">
+                            <span class="path1"></span><span class="path2"></span>
+                        </i>
+                        <div>{{ error }}</div>
+                    </div>
+                    {% endif %}
+
+                    <div class="d-flex align-items-center gap-3">
+                        {{ form.submit(class="btn btn-primary", value="Enable 2FA") }}
+                        <a href="{{ url_for('profile.edit_profile') }}" class="text-muted">Cancel</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,7 +1,14 @@
+import base64
+import hmac
+import io
 import os
+import time
 from urllib.parse import urljoin, urlparse
 
-from flask import request, url_for
+import pyotp
+import qrcode
+import qrcode.image.svg
+from flask import current_app, request, session, url_for
 from flask_login import current_user, login_user
 from splent_framework.configuration.configuration import uploads_folder_name
 from splent_framework.services.BaseService import BaseService
@@ -14,6 +21,14 @@ from app.managers.task_queue_manager import TaskQueueManager
 
 CONFIRMATION_EMAIL_TASK = "app.features.auth.tasks.send_confirmation_email"
 
+# Session key holding a login whose password step succeeded but whose 2FA code
+# has not been verified yet. The user is NOT logged in while it exists.
+PENDING_2FA_SESSION_KEY = "two_factor_pending_login"
+# How long the second step may take, and how many wrong codes it tolerates,
+# before the user has to type the password again.
+PENDING_2FA_TTL_SECONDS = 300
+PENDING_2FA_MAX_ATTEMPTS = 5
+
 
 class AuthenticationService(BaseService):
 
@@ -21,12 +36,75 @@ class AuthenticationService(BaseService):
         super().__init__(UserRepository())
         self.user_profile_repository = UserProfileRepository()
 
-    def login(self, email, password, remember=True):
+    def authenticate(self, email, password) -> User | None:
+        """Check the password step only: returns the user, never logs them in."""
         user = self.repository.get_by_email(email)
         if user is not None and user.check_password(password):
-            login_user(user, remember=remember)
-            return True
-        return False
+            return user
+        return None
+
+    def login(self, email, password, remember=True):
+        """Log in with email and password.
+
+        Users with 2FA enabled are never logged in here: the password alone is
+        not enough for them, so callers must use authenticate() and the
+        pending 2FA flow instead.
+        """
+        user = self.authenticate(email, password)
+        if user is None or user.has_two_factor_enabled:
+            return False
+        login_user(user, remember=remember)
+        return True
+
+    # --- pending 2FA login -------------------------------------------------
+
+    def start_two_factor_login(self, user: User, remember: bool = True, next_url: str | None = None) -> None:
+        session[PENDING_2FA_SESSION_KEY] = {
+            "user_id": user.id,
+            "remember": bool(remember),
+            "next": next_url,
+            "started_at": int(time.time()),
+            "attempts": 0,
+        }
+
+    def get_pending_two_factor_login(self) -> dict | None:
+        pending = session.get(PENDING_2FA_SESSION_KEY)
+        if not pending:
+            return None
+        if time.time() - pending.get("started_at", 0) > PENDING_2FA_TTL_SECONDS:
+            self.clear_pending_two_factor_login()
+            return None
+        return pending
+
+    def clear_pending_two_factor_login(self) -> None:
+        session.pop(PENDING_2FA_SESSION_KEY, None)
+
+    def complete_two_factor_login(self, code: str) -> tuple[bool, str | None]:
+        """Verify the code of the pending login and, if valid, log the user in.
+
+        Returns (success, error). When the pending login expired or ran out of
+        attempts it is discarded and the caller must restart from the password.
+        """
+        pending = self.get_pending_two_factor_login()
+        if pending is None:
+            return False, "Your verification session has expired. Please sign in again."
+
+        user = self.repository.get_by_id(pending["user_id"])
+        if user is None or not user.active or not user.has_two_factor_enabled:
+            self.clear_pending_two_factor_login()
+            return False, "Your verification session has expired. Please sign in again."
+
+        if TwoFactorService().verify_user_code(user, code):
+            self.clear_pending_two_factor_login()
+            login_user(user, remember=pending["remember"])
+            return True, None
+
+        pending["attempts"] = pending.get("attempts", 0) + 1
+        if pending["attempts"] >= PENDING_2FA_MAX_ATTEMPTS:
+            self.clear_pending_two_factor_login()
+            return False, "Too many invalid codes. Please sign in again."
+        session[PENDING_2FA_SESSION_KEY] = pending
+        return False, "Invalid verification code."
 
     def is_email_available(self, email: str) -> bool:
         return self.repository.get_by_email(email) is None
@@ -165,3 +243,89 @@ class AuthenticationService(BaseService):
             },
         }
         return payload, 200
+
+
+class TwoFactorService(BaseService):
+    """TOTP (RFC 6238) two-factor authentication, compatible with Google
+    Authenticator, Aegis, FreeOTP and any other standard authenticator app."""
+
+    DEFAULT_ISSUER = "Pokehub"
+    # Accept the previous and next 30 s step too, to tolerate clock drift.
+    VALID_WINDOW = 1
+    CODE_LENGTH = 6
+
+    def __init__(self):
+        super().__init__(UserRepository())
+
+    @staticmethod
+    def generate_secret() -> str:
+        return pyotp.random_base32()
+
+    @classmethod
+    def normalize_code(cls, code) -> str | None:
+        """Strip the spaces and dashes apps show for readability; None if malformed."""
+        if code is None:
+            return None
+        cleaned = str(code).replace(" ", "").replace("-", "").strip()
+        if len(cleaned) != cls.CODE_LENGTH or not cleaned.isdigit():
+            return None
+        return cleaned
+
+    def get_issuer(self) -> str:
+        return current_app.config.get("TOTP_ISSUER") or self.DEFAULT_ISSUER
+
+    def get_provisioning_uri(self, secret: str, account_name: str) -> str:
+        return pyotp.TOTP(secret).provisioning_uri(name=account_name, issuer_name=self.get_issuer())
+
+    @staticmethod
+    def build_qr_code_data_uri(data: str) -> str:
+        """Render data as an inline SVG QR code, ready for an <img src>."""
+        image = qrcode.make(data, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=2)
+        buffer = io.BytesIO()
+        image.save(buffer)
+        return "data:image/svg+xml;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+    def match_time_step(self, secret: str, code, last_used_step: int | None = None, for_time=None) -> int | None:
+        """Return the time step the code belongs to, or None if it is not valid.
+
+        Steps at or before last_used_step are rejected so a code that has
+        already been used cannot be replayed while it is still in its window.
+        """
+        normalized = self.normalize_code(code)
+        if not secret or normalized is None:
+            return None
+        totp = pyotp.TOTP(secret)
+        current_step = int(for_time if for_time is not None else time.time()) // totp.interval
+        for step in range(current_step - self.VALID_WINDOW, current_step + self.VALID_WINDOW + 1):
+            if last_used_step is not None and step <= last_used_step:
+                continue
+            if hmac.compare_digest(totp.generate_otp(step), normalized):
+                return step
+        return None
+
+    def verify_user_code(self, user: User, code) -> bool:
+        """Check a code against the user's active 2FA and consume it."""
+        if not user.has_two_factor_enabled:
+            return False
+        step = self.match_time_step(user.otp_secret, code, user.otp_last_used_step)
+        if step is None:
+            return False
+        self.repository.update(user.id, otp_last_used_step=step)
+        return True
+
+    def enable(self, user: User, secret: str, code) -> bool:
+        """Activate 2FA once the user proves their app holds the secret."""
+        if user.has_two_factor_enabled:
+            return False
+        step = self.match_time_step(secret, code)
+        if step is None:
+            return False
+        self.repository.update(user.id, otp_secret=secret, otp_enabled=True, otp_last_used_step=step)
+        return True
+
+    def disable(self, user: User, code) -> bool:
+        """Deactivate 2FA; requires a currently valid code."""
+        if not self.verify_user_code(user, code):
+            return False
+        self.repository.update(user.id, otp_secret=None, otp_enabled=False, otp_last_used_step=None)
+        return True

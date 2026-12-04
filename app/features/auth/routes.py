@@ -1,9 +1,9 @@
-from flask import flash, jsonify, redirect, render_template, request, url_for
+from flask import flash, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 
 from app.features.auth import auth_bp
 from app.features.auth.decorators import guest_required
-from app.features.auth.forms import LoginForm, SignupForm
+from app.features.auth.forms import LoginForm, SignupForm, TwoFactorCodeForm
 from app.features.auth.repositories import ExternalIdentityRepository
 from app.features.auth.services import AuthenticationService
 from app.features.captcha.services import CaptchaService
@@ -53,7 +53,14 @@ def login():
     form = LoginForm()
     if request.method == "POST" and form.validate_on_submit():
 
-        if authentication_service.login(form.email.data, form.password.data):
+        user = authentication_service.authenticate(form.email.data, form.password.data)
+        if user is not None:
+            if user.has_two_factor_enabled:
+                # Password is right, but the session is not authenticated until
+                # the TOTP code is verified on the next step.
+                authentication_service.start_two_factor_login(user, remember=True, next_url=next_url)
+                return redirect(url_for("auth.login_two_factor"))
+            login_user(user, remember=True)
             return redirect(next_url or url_for("public.index"))
 
         error = authentication_service.get_oauth_only_login_hint(form.email.data) or "Invalid credentials"
@@ -62,8 +69,34 @@ def login():
     return render_template("auth/login_form.html", form=form, next_url=next_url)
 
 
+@auth_bp.route("/login/2fa", methods=["GET", "POST"])
+@guest_required
+def login_two_factor():
+    pending = authentication_service.get_pending_two_factor_login()
+    if pending is None:
+        flash("Please sign in with your email and password first.", "warning")
+        return redirect(url_for("auth.login"))
+
+    form = TwoFactorCodeForm()
+    if request.method == "POST" and form.validate_on_submit():
+        next_url = pending.get("next")
+        success, error = authentication_service.complete_two_factor_login(form.code.data)
+        if success:
+            if not authentication_service.is_safe_redirect_target(next_url):
+                next_url = None
+            return redirect(next_url or url_for("public.index"))
+        if authentication_service.get_pending_two_factor_login() is None:
+            flash(error, "danger")
+            return redirect(url_for("auth.login"))
+        return render_template("auth/login_2fa.html", form=form, error=error), 401
+
+    return render_template("auth/login_2fa.html", form=form)
+
+
 @auth_bp.route("/logout")
 def logout():
+    authentication_service.clear_pending_two_factor_login()
+    session.pop("two_factor_setup_secret", None)
     logout_user()
     return redirect(url_for("public.index"))
 

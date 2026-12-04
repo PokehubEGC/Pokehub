@@ -196,6 +196,35 @@
                 </script>
             </div>
         </div>
+
+        <!-- Two-factor authentication -->
+        <div class="card mt-5" id="two-factor">
+            <div class="card-header">
+                <h3 class="card-title fw-bold">Two-factor authentication</h3>
+            </div>
+            <div class="card-body">
+                {% if current_user.has_two_factor_enabled %}
+                    <p class="mb-4">
+                        <span class="badge badge-light-success me-2">Enabled</span>
+                        A code from your authenticator app is required after your password when you sign in.
+                    </p>
+                    <form method="POST" action="{{ url_for('profile.two_factor_disable') }}" novalidate>
+                        {{ two_factor_form.hidden_tag() }}
+                        <div class="mb-4">
+                            {{ two_factor_form.code.label(class="form-label fw-semibold", text="Current code") }}
+                            {{ two_factor_form.code(class="form-control", placeholder="123456", autofocus=false) }}
+                        </div>
+                        <button type="submit" class="btn btn-danger">Disable 2FA</button>
+                    </form>
+                {% else %}
+                    <p class="mb-4">
+                        <span class="badge badge-light-secondary me-2">Disabled</span>
+                        Protect your account by requiring a code from an authenticator app when you sign in with your password.
+                    </p>
+                    <a href="{{ url_for('profile.two_factor_setup') }}" class="btn btn-primary">Enable 2FA</a>
+                {% endif %}
+            </div>
+        </div>
     </div>
 </div>
 {% endblock %}
