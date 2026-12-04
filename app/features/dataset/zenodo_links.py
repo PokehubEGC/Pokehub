@@ -1,19 +1,21 @@
-"""Builds links to the Zenodo record from ZENODO_API_URL (single source of truth)."""
-
 import os
-
-_API_SUFFIX = "/api/deposit/depositions"
-
-
-def _api_url() -> str:
-    root = "https://zenodo.org" if os.getenv("FLASK_ENV") == "production" else "https://sandbox.zenodo.org"
-    return os.getenv("ZENODO_API_URL", root + _API_SUFFIX).rstrip("/")
+from urllib.parse import urlparse
 
 
-def zenodo_record_url(deposition_id) -> str | None:
-    if not deposition_id:
+def zenodo_record_url(deposition_id: int | None) -> str | None:
+    if deposition_id is None:
         return None
-    api_url = _api_url()
-    if api_url.endswith(_API_SUFFIX):
-        return f"{api_url[: -len(_API_SUFFIX)]}/record/{deposition_id}"
-    return f"{api_url}/{deposition_id}"
+
+    api_url = os.getenv("ZENODO_API_URL", "").strip()
+
+    if "fakenodo" in api_url:
+        parsed = urlparse(api_url)
+        if parsed.hostname and parsed.hostname not in ("localhost", "127.0.0.1"):
+            base_path = parsed.path.rstrip("/") or "/fakenodo"
+            return f"{base_path}/{deposition_id}"
+        return f"{api_url.rstrip('/')}/{deposition_id}"
+
+    if "zenodo.org" in api_url and "sandbox" not in api_url:
+        return f"https://zenodo.org/record/{deposition_id}"
+
+    return f"https://sandbox.zenodo.org/record/{deposition_id}"

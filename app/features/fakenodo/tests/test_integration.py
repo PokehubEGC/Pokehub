@@ -313,3 +313,46 @@ def test_fakenodo_newversion_and_publish_generates_new_doi_same_conceptdoi(test_
     assert body["doi"] != "10.5281/fakenodo.1.abc123"
     assert body["conceptdoi"] == "10.5281/fakenodo.concept.1"
     assert body["status"] == "published"
+
+
+# --- PUT /<id> & POST /<id>/actions/edit: update metadata flow ---
+
+
+def test_fakenodo_update_deposition_metadata_success(test_client):
+    mock_deposition = _create_mock_deposition()
+
+    with patch.object(fakenodo_routes.fakenodo_service, "get_or_404", return_value=mock_deposition):
+        response = test_client.put("/fakenodo/1", json={"metadata": {"title": "Updated title"}})
+
+    assert response.status_code == 200
+    _assert_mock_deposition_in_response(response)
+
+
+def test_fakenodo_update_deposition_without_payload_returns_400(test_client):
+    assert test_client.put("/fakenodo/1").status_code == 400
+
+
+def test_fakenodo_edit_deposition_sets_status_to_draft(test_client):
+    deposition = Deposition(
+        id=1,
+        doi="10.5281/fakenodo.1.abc123",
+        conceptdoi="10.5281/fakenodo.concept.1",
+        status="published",
+        files_changed=False,
+    )
+
+    def fake_update(dep_id, **kwargs):
+        for key, value in kwargs.items():
+            setattr(deposition, key, value)
+        return deposition
+
+    with (
+        patch.object(fakenodo_routes.fakenodo_service.repository, "get_or_404", return_value=deposition),
+        patch.object(fakenodo_routes.fakenodo_service.repository, "update", side_effect=fake_update),
+    ):
+        response = test_client.post("/fakenodo/1/actions/edit")
+
+    assert response.status_code == 201
+    body = response.get_json()
+    assert body["status"] == "draft"
+    assert body["doi"] == "10.5281/fakenodo.1.abc123"

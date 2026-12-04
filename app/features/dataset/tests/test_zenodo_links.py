@@ -21,5 +21,10 @@ def test_fakenodo_url(monkeypatch):
     assert zenodo_record_url(5) == "http://localhost/fakenodo/5"
 
 
+def test_fakenodo_docker_internal_url_returns_relative_path(monkeypatch):
+    monkeypatch.setenv("ZENODO_API_URL", "http://web:5000/fakenodo")
+    assert zenodo_record_url(5) == "/fakenodo/5"
+
+
 def test_no_deposition_returns_none():
     assert zenodo_record_url(None) is None

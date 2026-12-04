@@ -43,3 +43,7 @@ class FakenodoService(BaseService):
         original = self.get_or_404(deposition_id)
         conceptdoi = original.conceptdoi or f"10.5281/fakenodo.concept.{original.id}"
         return self.repository.create(doi=None, conceptdoi=conceptdoi, status="draft", files_changed=True)
+
+    def edit(self, deposition_id: int):
+        deposition = self.get_or_404(deposition_id)
+        return self.repository.update(deposition.id, status="draft")

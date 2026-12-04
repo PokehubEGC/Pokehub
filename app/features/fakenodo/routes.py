@@ -85,3 +85,18 @@ def upload_file(deposition_id):
 def new_version_deposition(deposition_id: int):
     new_deposition = fakenodo_service.new_version(deposition_id)
     return jsonify(_serialize_deposition(new_deposition)), 201
+
+
+@fakenodo_bp.route("/fakenodo/<int:deposition_id>", methods=["PUT"])
+def update_deposition(deposition_id):
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({"message": "Metadata payload is required"}), 400
+    deposition = fakenodo_service.get_or_404(deposition_id)
+    return _jsonify_deposition(deposition), 200
+
+
+@fakenodo_bp.route("/fakenodo/<int:deposition_id>/actions/edit", methods=["POST"])
+def edit_deposition(deposition_id):
+    deposition = fakenodo_service.edit(deposition_id)
+    return _jsonify_deposition(deposition), 201

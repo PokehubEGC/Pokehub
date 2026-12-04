@@ -99,6 +99,24 @@ def test_zenodo_service_new_version_against_fakenodo(test_client, monkeypatch):
     assert Deposition.query.get(second_id).doi == second_doi
 
 
+def test_zenodo_service_update_metadata_only_keeps_same_doi(test_client, monkeypatch):
+    monkeypatch.setenv("ZENODO_API_URL", "http://localhost/fakenodo")
+    _bridge_requests_to_flask(test_client, monkeypatch)
+    service = ZenodoService()
+    dataset = _dummy_dataset()
+
+    deposition_id = service.create_new_deposition(dataset)["id"]
+    service.publish_deposition(deposition_id)
+    original_doi = service.get_doi(deposition_id)
+
+    updated_dataset = _dummy_dataset()
+    updated_dataset.ds_meta_data.title = "Updated dataset title"
+    service.update_deposition(deposition_id, updated_dataset)
+
+    assert service.get_doi(deposition_id) == original_doi
+    assert Deposition.query.get(deposition_id).doi == original_doi
+
+
 def test_zenodo_service_create_deposition_upload_file_and_delete_deposition(test_client, monkeypatch):
     monkeypatch.setenv("ZENODO_API_URL", "http://localhost/fakenodo")
     ZENODO_API_URL = os.getenv("ZENODO_API_URL")
