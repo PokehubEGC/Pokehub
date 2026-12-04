@@ -72,4 +72,4 @@ jobs:
         uses: ./.github/actions/e2e-env
 
       - name: Run all tests (unit, repository, service, integration and Selenium e2e)
-        run: xvfb-run -a pytest app/features
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" pytest app/features

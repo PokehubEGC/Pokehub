@@ -46,6 +46,10 @@ def initialize_driver(*, enable_downloads=False):
     elif working_dir == "":
         if get_service_driver() == "chrome":
             options = webdriver.ChromeOptions()
+            # A fixed, desktop-sized window keeps the responsive layout stable
+            # (under a virtual display the default window is small and the fixed
+            # header ends up covering the elements the tests click).
+            options.add_argument("--window-size=1920,1080")
             service = ChromeService(ChromeDriverManager().install())
             # if chromeDriverManager does not work for you, uncomment line 23 and comment line 21
             # service = ChromeService('/usr/bin/chromedriver')
