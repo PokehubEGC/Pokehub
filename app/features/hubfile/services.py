@@ -2,24 +2,25 @@ import hashlib
 import os
 import re
 import shutil
+import tempfile
+import unicodedata
 import uuid
-import zipfile
 from pathlib import Path
-from typing import List, Tuple
 
 from flask import request
 from flask_login import current_user
 from splent_framework.services.BaseService import BaseService
-from werkzeug.utils import secure_filename
 
 from app.features.auth.models import User
 from app.features.dataset.models import DataSet
+from app.features.flamapy.uvl_validator import validate_uvl
 from app.features.hubfile.models import Hubfile, HubfileViewRecord
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
     HubfileRepository,
     HubfileViewRecordRepository,
 )
+from app.features.hubfile.zip_processor import ZipBudget, process_zip
 from app.features.statistics.services import StatisticsService
 
 UUID_PREFIX_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_")
@@ -163,148 +164,95 @@ class HubfileViewRecordService(BaseService):
 
 
 class UploadIngestService:
-    """
-    Prepare UVL files for processing:
-      - Extract zips safely.
-      - Collect every .uvl (from zips and loose).
-      - Stage them, keeping the folder structure found inside each zip.
-    """
+    """Stage loose UVLs and validated ZIP models for the legacy dataset creator."""
 
     def __init__(self, logger):
         self.logger = logger
 
     def _strip_uuid_prefix(self, name: str) -> str:
-        """Remove UUID_ prefixes from file names, if present."""
         return UUID_PREFIX_RE.sub("", name)
 
-    # -------- utils -------- #
+    def prepare_uvls(self, temp_root: str) -> tuple[str, list[str]]:
+        """Return a stage containing only persistable files. The caller owns cleanup.
 
-    def _safe_extract_zip(self, zip_path: str, dest_dir: str) -> None:
-        """Extract while preventing path traversal."""
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            for member in zf.infolist():
-                # Normalize and reject absolute or .. paths.
-                member_path = Path(member.filename)
-                if member.is_dir():
-                    continue
-                target_path = Path(dest_dir) / member_path
-                # Containment check.
-                target_path_resolved = target_path.resolve()
-                if not str(target_path_resolved).startswith(str(Path(dest_dir).resolve())):
-                    raise ValueError(f"[INGEST] Zip slip detected in {zip_path}: {member.filename}")
-                target_path.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(member, "r") as src, open(target_path, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
-
-    def _unique_dest(self, dest_dir: str, filename: str) -> str:
-        """Produce a unique name if the target already exists."""
-        base = Path(filename).stem
-        ext = Path(filename).suffix
-        candidate = Path(dest_dir) / f"{base}{ext}"
-        i = 1
-        while candidate.exists():
-            candidate = Path(dest_dir) / f"{base} ({i}){ext}"
-            i += 1
-        return str(candidate)
-
-    @staticmethod
-    def _sanitize_rel_dir(rel_dir: str) -> str:
-        """Normalize a relative folder to a safe POSIX path with no leading/
-        trailing slash and no ``.``/``..`` segments. Returns "" for the root."""
-        parts = []
-        for segment in Path(rel_dir).as_posix().split("/"):
-            segment = segment.strip()
-            if not segment or segment in (".", ".."):
-                continue
-            parts.append(secure_filename(segment) or "folder")
-        return "/".join(parts)
-
-    @staticmethod
-    def _strip_common_root(rel_dirs: List[str]) -> str | None:
-        """If every file in a zip lives under the same single wrapper folder
-        (the common "I zipped the folder, not its contents" case), return that
-        folder so the caller can drop it. Otherwise return None."""
-        firsts = {d.split("/", 1)[0] for d in rel_dirs if d}
-        if len(firsts) == 1 and all(d for d in rel_dirs):
-            return firsts.pop()
-        return None
-
-    # -------- public -------- #
-
-    def prepare_uvls(self, temp_root: str) -> Tuple[str, List[str]]:
-        """Stage every uploaded UVL under ``_uvl_stage`` preserving the folder
-        structure found inside uploaded ZIPs. Loose (individually attached)
-        files land at the stage root."""
-        stage_dir = str(Path(temp_root) / "_uvl_stage")
-        extract_root = str(Path(temp_root) / "_extracted_zips")
-
-        # Previous cleanup.
-        shutil.rmtree(stage_dir, ignore_errors=True)
-        shutil.rmtree(extract_root, ignore_errors=True)
-        Path(stage_dir).mkdir(parents=True, exist_ok=True)
-        Path(extract_root).mkdir(parents=True, exist_ok=True)
-
-        def file_hash(path: Path) -> str:
-            h = hashlib.sha256()
-            with open(path, "rb") as f:
-                for chunk in iter(lambda: f.read(8192), b""):
-                    h.update(chunk)
-            return h.hexdigest()
-
-        # (relative_dir, source_path) pairs.
-        sources: List[Tuple[str, Path]] = []
-
-        # 1) Loose .uvl files sitting directly in temp_root -> dataset root.
-        for p in Path(temp_root).rglob("*.uvl"):
-            if not p.is_file():
-                continue
-            if str(p).startswith(extract_root) or str(p).startswith(stage_dir):
-                continue
-            sources.append(("", p))
-
-        # 2) Every ZIP, keeping its internal folders.
-        zip_paths = [str(p) for p in Path(temp_root).glob("*.zip")]
-        self.logger.info(f"[INGEST] Zips detected: {len(zip_paths)}")
-        for zp in zip_paths:
-            subdir = Path(extract_root) / f"{Path(zp).stem}_{uuid.uuid4().hex[:8]}"
-            subdir.mkdir(parents=True, exist_ok=True)
-            self._safe_extract_zip(zp, str(subdir))
-
-            zip_uvls = [p for p in subdir.rglob("*.uvl") if p.is_file()]
-            rel_dirs = [self._sanitize_rel_dir(str(p.parent.relative_to(subdir))) for p in zip_uvls]
-            wrapper = self._strip_common_root(rel_dirs)
-            for p, rel_dir in zip(zip_uvls, rel_dirs):
-                if wrapper and (rel_dir == wrapper or rel_dir.startswith(wrapper + "/")):
-                    rel_dir = rel_dir[len(wrapper) :].lstrip("/")
-                sources.append((rel_dir, p))
-            self.logger.info(f"[INGEST] Extracted {zp}: {len(zip_uvls)} UVLs (wrapper={wrapper})")
-
-        # 3) Deduplicate by (relative_path, hash) and stage keeping the folders.
+        The legacy caller has no partial-import confirmation. Inspect every ZIP
+        candidate, then discard the whole stage if any model was rejected.
+        """
+        root = Path(temp_root)
+        root.mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix="_uvl_stage_", dir=root))
         seen = set()
-        staged_paths: List[str] = []
+        folders = {}
+        files = set()
+        staged = []
+        rejected = []
+        budget = ZipBudget()
 
-        for rel_dir, src in sources:
-            h = file_hash(src)
-            dest_name = self._strip_uuid_prefix(src.name)
-            dedup_key = (rel_dir, dest_name, h)
-            if dedup_key in seen:
-                self.logger.info(f"[INGEST] Duplicate ignored: {rel_dir}/{src.name}")
-                continue
-            seen.add(dedup_key)
+        def stage_file(source: Path, relative: Path) -> None:
+            # The downstream walker requires a lower-case .uvl suffix.
+            relative = relative.with_suffix(".uvl")
+            with source.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            key_parts = tuple(unicodedata.normalize("NFC", part).casefold() for part in relative.parts)
+            identity = (key_parts, digest)
+            if identity in seen:
+                return
 
-            dest_folder = Path(stage_dir) / rel_dir if rel_dir else Path(stage_dir)
-            dest_folder.mkdir(parents=True, exist_ok=True)
+            parent = stage
+            for index, name in enumerate(relative.parts[:-1], start=1):
+                key = key_parts[:index]
+                if key in files:
+                    raise ValueError(f"Conflicting file and directory in staged models: {relative.as_posix()}")
+                parent = folders.setdefault(key, parent / name)
+            if key_parts in folders:
+                raise ValueError(f"Conflicting file and directory in staged models: {relative.as_posix()}")
 
-            # Only disambiguate a name clash inside the SAME folder.
-            if (dest_folder / dest_name).exists():
-                dest_name = f"{Path(dest_name).stem}_{h[:8]}{Path(dest_name).suffix}"
+            parent.mkdir(parents=True, exist_ok=True)
+            index = 0
+            name = relative.name
+            key = key_parts
+            while key in files or key in folders:
+                index += 1
+                suffix = f"_{digest[:8]}" if index == 1 else f"_{digest[:8]}_{index}"
+                name = relative.with_stem(relative.stem + suffix).name
+                key = (*key_parts[:-1], unicodedata.normalize("NFC", name).casefold())
+            target = parent / name
+            output = target.open("xb")
+            seen.add(identity)
+            files.add(key)
+            with output, source.open("rb") as stream:
+                shutil.copyfileobj(stream, output)
+            staged.append(str(target))
 
-            dest = dest_folder / dest_name
-            shutil.copy2(src, dest)
-            staged_paths.append(str(dest))
+        try:
+            for source in sorted(root.rglob("*")):
+                first = source.relative_to(root).parts[0]
+                if first in {"_uvl_stage", "_extracted_zips"} or first.startswith("_uvl_stage_"):
+                    continue
+                if source.is_file() and source.suffix.lower() == ".uvl":
+                    stage_file(source, Path(self._strip_uuid_prefix(source.name)))
 
-        if not staged_paths:
-            raise ValueError("No .uvl files were found after processing the uploaded zips and loose files.")
+            for archive in sorted(root.iterdir()):
+                if not archive.is_file() or archive.suffix.lower() != ".zip":
+                    continue
+                with process_zip(
+                    archive, extensions={".uvl"}, validator=validate_uvl, strip_wrapper=True, budget=budget
+                ) as result:
+                    for candidate in result.accepted:
+                        stage_file(candidate.local_path, Path(candidate.relative_path))
+                    for failure in result.rejected:
+                        reasons = " ".join(diagnostic.message for diagnostic in failure.diagnostics)
+                        rejected.append(f"{failure.original_path}: {reasons}")
 
-        self.logger.info(f"[INGEST] UVLs in staging: {len(staged_paths)} (dir: {stage_dir})")
-        return stage_dir, sorted(staged_paths)
+            if rejected:
+                raise ValueError("ZIP contains rejected UVL models. " + "; ".join(rejected))
+            if not staged:
+                raise ValueError("No .uvl files were found after processing the uploaded zips and loose files.")
+            self.logger.info("[INGEST] UVLs staged: %s", len(staged))
+            return str(stage), sorted(staged)
+        except BaseException as error:
+            try:
+                shutil.rmtree(stage)
+            except Exception:
+                error.add_note("UVL staging directory cleanup also failed.")
+            raise
