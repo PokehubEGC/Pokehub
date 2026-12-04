@@ -12,7 +12,9 @@ jobs:
 
     env:
       MARIADB_ROOT_PASSWORD: uvlhub_root_password
-      MARIADB_DATABASE: uvlhubdb_test
+      # Seeded DB served by the Flask server that Selenium drives
+      MARIADB_DATABASE: uvlhubdb
+      # DB that pytest wipes and recreates on every module
       MARIADB_TEST_DATABASE: uvlhubdb_test
       MARIADB_USER: uvlhub_user
       MARIADB_PASSWORD: uvlhub_password
@@ -23,6 +25,11 @@ jobs:
       SPLENT_APP: app
       # Installed entry-point scripts run without cwd on sys.path; make `app` importable
       PYTHONPATH: ${{ github.workspace }}
+      # Selenium: local Chrome against the Flask server on localhost:5000
+      WORKING_DIR: ""
+      SERVICE_DRIVER: chrome
+      FLASK_APP: app
+      REDIS_URL: redis://localhost:6379
 
     services:
       mariadb:
@@ -39,28 +46,30 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=3
+      redis:
+        image: redis:8.2.1
+        ports:
+          - 6379:6379
+      elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.18.4
+        env:
+          discovery.type: single-node
+          xpack.security.enabled: "false"
+          ES_JAVA_OPTS: -Xms512m -Xmx512m
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd="curl -fs http://localhost:9200/_cluster/health"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-          cache: 'pip'
-          cache-dependency-path: pyproject.toml
+      - name: Prepare environment (dependencies, assets, DB, web server)
+        uses: ./.github/actions/e2e-env
 
-      - name: Install dependencies (pinned in pyproject.toml)
-        run: |
-          python -m pip install --upgrade pip
-          pip install --pre .
-
-      - name: Install generator vendor package
-        # The generator feature pulls its feature-model generator from a
-        # vendored source tree; pytest imports Params from it directly, so
-        # install it editable into the CI Python env.
-        run: pip install --no-cache-dir -e ./app/features/generator/vendor
-
-      - name: Run tests (fast pyramid — unit + repository + service + integration)
-        run: pytest app/features -m "(unit or repository or service or integration) and not slow"
+      - name: Run all tests (unit, repository, service, integration and Selenium e2e)
+        run: xvfb-run -a pytest app/features
