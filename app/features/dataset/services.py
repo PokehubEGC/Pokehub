@@ -43,6 +43,7 @@ from app.features.dataset.repositories import (
     DSViewRecordRepository,
 )
 from app.features.featuremodel.repositories import FeatureModelRepository
+from app.features.hubfile.ingest_service import CommonIngestService
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
     HubfileRepository,
@@ -50,8 +51,6 @@ from app.features.hubfile.repositories import (
 )
 from app.features.statistics.services import StatisticsService
 from app.features.zenodo.services import ZenodoUnavailableError
-import shutil
-from app.features.hubfile.ingest_service import CommonIngestService
 
 logger = logging.getLogger(__name__)
 ORCID_REGEX = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[0-9X]$")
