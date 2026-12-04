@@ -15,7 +15,7 @@ UUID_PREFIX_RE = re.compile(
 
 DEFAULT_VALIDATORS = {
     ".uvl": validate_uvl,
-    #TODO: Cuando Lorenzo integre la rama JSON, solo habrá que registrar ".json": validate_json aquí.
+    # TODO: Cuando Lorenzo integre la rama JSON, solo habrá que registrar ".json": validate_json aquí.
 }
 
 

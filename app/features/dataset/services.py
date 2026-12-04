@@ -48,7 +48,6 @@ from app.features.hubfile.repositories import (
     HubfileRepository,
     HubfileViewRecordRepository,
 )
-from app.features.hubfile.services import UploadIngestService
 from app.features.statistics.services import StatisticsService
 from app.features.zenodo.services import ZenodoUnavailableError
 import shutil
