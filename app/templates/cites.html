@@ -14,14 +14,20 @@
 			<div class="modal-body">
 				<ul class="nav nav-tabs mb-3" id="citationTabs" role="tablist">
 					<li class="nav-item" role="presentation">
-						<button class="nav-link active" id="uvlhub-tab" data-bs-toggle="tab" data-bs-target="#uvlhub" type="button" role="tab">UVLHub</button>
+						<button class="nav-link active" id="pokehub-tab" data-bs-toggle="tab" data-bs-target="#pokehub" type="button" role="tab">PokeHub</button>
+					</li>
+					<li class="nav-item" role="presentation">
+						<button class="nav-link" id="json-tab" data-bs-toggle="tab" data-bs-target="#json" type="button" role="tab">JSON</button>
+					</li>
+					<li class="nav-item" role="presentation">
+						<button class="nav-link" id="uvlhub-tab" data-bs-toggle="tab" data-bs-target="#uvlhub" type="button" role="tab">UVLHub</button>
 					</li>
 					<li class="nav-item" role="presentation">
 						<button class="nav-link" id="uvl-tab" data-bs-toggle="tab" data-bs-target="#uvl" type="button" role="tab">UVL</button>
 					</li>
 				</ul>
 				<div class="tab-content" id="citationTabsContent">
-					{% for key in ['uvlhub', 'uvl'] %}
+					{% for key in ['pokehub', 'json', 'uvlhub', 'uvl'] %}
 					<div class="tab-pane fade {% if loop.first %}show active{% endif %}" id="{{ key }}" role="tabpanel">
 						{% for format in ['bibtex', 'apa', 'text', 'ris'] %}
 						<div class="mb-4">
@@ -42,6 +48,104 @@
 	</div>
 </div>
 <!--end::Citation Modal-->
+
+<pre id="bibtex_cite_pokehub" style="display: none">
+@software{valderrama2026_pokehub,
+    title = {PokeHub: A repository of Pokémon team datasets in JSON format and feature models in UVL following Open Science principles},
+    author = {Lorenzo Valderrama Román and Iván Benítez Roldán and Carlos Borrego Ortiz and Julio Macías González and Irene Martín Ramírez and Jaime González de Herrera Soriano},
+    year = {2026},
+    institution = {University of Seville},
+    url = {https://github.com/PokehubEGC/Pokehub},
+    keywords = {PokeHub, Pokémon teams, JSON, Feature models, UVL, Dataset, Open Science}
+}
+</pre>
+
+<pre id="ris_cite_pokehub" style="display: none">
+TY  - COMP
+T1  - PokeHub: A repository of Pokémon team datasets in JSON format and feature models in UVL following Open Science principles
+AU  - Valderrama Román, Lorenzo
+AU  - Benítez Roldán, Iván
+AU  - Borrego Ortiz, Carlos
+AU  - Macías González, Julio
+AU  - Martín Ramírez, Irene
+AU  - González de Herrera Soriano, Jaime
+PB  - University of Seville
+PY  - 2026
+UR  - https://github.com/PokehubEGC/Pokehub
+KW  - PokeHub
+KW  - Pokémon teams
+KW  - JSON
+KW  - Feature models
+KW  - UVL
+KW  - Dataset
+KW  - Open Science
+</pre>
+
+<pre id="text_cite_pokehub" style="display: none;">
+Lorenzo Valderrama Román, Iván Benítez Roldán, Carlos Borrego Ortiz, Julio Macías González, Irene Martín Ramírez, Jaime González de Herrera Soriano,
+PokeHub: A repository of Pokémon team datasets in JSON format and feature models in UVL following Open Science principles,
+University of Seville,
+2026.
+(https://github.com/PokehubEGC/Pokehub)
+Keywords: PokeHub; Pokémon teams; JSON; Feature models; UVL; Dataset; Open Science
+</pre>
+
+<pre id="apa_cite_pokehub" style="display: none;">
+Valderrama Román, L., Benítez Roldán, I., Borrego Ortiz, C., Macías González, J., Martín Ramírez, I., & González de Herrera Soriano, J. (2026). PokeHub: A repository of Pokémon team datasets in JSON format and feature models in UVL following Open Science principles. University of Seville. https://github.com/PokehubEGC/Pokehub
+</pre>
+
+<pre id="bibtex_cite_json" style="display: none">
+@techreport{bray2017rfc8259,
+    title = {The JavaScript Object Notation (JSON) Data Interchange Format},
+    author = {Tim Bray},
+    howpublished = {Internet Requests for Comments},
+    type = {RFC},
+    number = {8259},
+    year = {2017},
+    month = {December},
+    issn = {2070-1721},
+    publisher = {RFC Editor},
+    institution = {IETF},
+    doi = {https://doi.org/10.17487/RFC8259},
+    url = {https://www.rfc-editor.org/info/rfc8259},
+    keywords = {JSON, Data interchange, Format, Standard, RFC 8259}
+}
+</pre>
+
+<pre id="ris_cite_json" style="display: none">
+TY  - RPRT
+T1  - The JavaScript Object Notation (JSON) Data Interchange Format
+AU  - Bray, Tim
+PB  - RFC Editor
+CY  - IETF
+PY  - 2017
+DA  - 2017/12/01/
+IS  - 8259
+SN  - 2070-1721
+DO  - https://doi.org/10.17487/RFC8259
+UR  - https://www.rfc-editor.org/info/rfc8259
+KW  - JSON
+KW  - Data interchange
+KW  - Format
+KW  - Standard
+KW  - RFC 8259
+</pre>
+
+<pre id="text_cite_json" style="display: none;">
+Tim Bray,
+The JavaScript Object Notation (JSON) Data Interchange Format,
+RFC 8259,
+IETF / RFC Editor,
+December 2017,
+ISSN 2070-1721,
+https://doi.org/10.17487/RFC8259.
+(https://www.rfc-editor.org/info/rfc8259)
+Keywords: JSON; Data interchange; Format; Standard; RFC 8259
+</pre>
+
+<pre id="apa_cite_json" style="display: none;">
+Bray, T. (2017). The JavaScript Object Notation (JSON) Data Interchange Format (RFC 8259). IETF / RFC Editor. https://doi.org/10.17487/RFC8259
+</pre>
 
 <pre id="bibtex_cite_uvlhub" style="display: none">
 @article{romero2024_uvlhub_open_science,
