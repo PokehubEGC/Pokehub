@@ -94,13 +94,17 @@
                         </div>
 
                         <!-- Tags -->
+                        {% if dataset.ds_meta_data.tags %}
                         <div class="row mb-3">
                             <div class="col-12">
                                 {% for tag in dataset.ds_meta_data.tags.split(',') %}
-                                    <span class="badge bg-secondary">{{ tag.strip() }}</span>
+                                    {% if tag.strip() %}
+                                        <span class="badge bg-secondary">{{ tag.strip() }}</span>
+                                    {% endif %}
                                 {% endfor %}
                             </div>
                         </div>
+                        {% endif %}
 
                         <!-- Botones: View / Download -->
                         <div class="row mt-4">

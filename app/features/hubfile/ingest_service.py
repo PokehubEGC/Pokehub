@@ -150,7 +150,7 @@ class CommonIngestService:
                 clean_name = self._strip_uuid_prefix(source.name)
                 validation = self.validators[ext](source)
 
-                if not validation.is_valid:
+                if not validation.accepted:
                     reason, diagnostics = self._format_diagnostics(validation.diagnostics)
                     rejected.append(RejectedItem(filename=clean_name, reason=reason, diagnostics=diagnostics))
                     continue

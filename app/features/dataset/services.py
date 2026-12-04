@@ -188,7 +188,7 @@ class DataSetService(BaseService):
                 feature_model_service=FeatureModelService(),
                 logger=logger,
             )
-            dataset, ds_meta, created_fms = local_service.create_local_dataset(
+            dataset, ds_meta, created_fms, _ = local_service.create_local_dataset(
                 import_form,
                 current_user,
                 temp_root=import_dir,
