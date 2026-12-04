@@ -3,7 +3,7 @@ name: Codacy CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, trunk]
+    branches: [main, trunk, actualizar-cicd] # TEMPORAL: quitar actualizar-cicd antes del merge
   pull_request:
     branches: [trunk]
 
