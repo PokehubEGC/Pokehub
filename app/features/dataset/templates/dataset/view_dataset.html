@@ -101,7 +101,7 @@
                         <span title="Creation date">Created {{ dataset.created_at.strftime('%b %d, %Y') }} (draft)</span>
                     {% endif %}
                     <span class="text-gray-400">·</span>
-                    <span>{{ hubfiles|length }} model{{ '' if hubfiles|length == 1 else 's' }}</span>
+                    <span>{{ hubfiles|length }} {{ dataset.item_label(hubfiles|length) if dataset.item_label is defined else ('model' if hubfiles|length == 1 else 'models') }}</span>
                     <span class="text-gray-400">·</span>
                     <span>{{ dataset.get_file_total_size_for_human() }}</span>
                     <span class="text-gray-400">·</span>
@@ -328,148 +328,8 @@
         </div>
     </div>
 
-    {# Side-by-side panels: UVL (primary, wider) left, FactLabel right.
-       Collapses to a stack below the lg breakpoint. #}
-    <div class="row g-3 workbench-panels-grid align-items-start">
-        <div class="col-lg-7 col-12 workbench-uvl-row">
-            <div class="card panel-section" data-panel-key="uvl">
-                <div class="card-header py-2 px-3 panel-header">
-                    <div class="d-flex align-items-center gap-2 min-w-0">
-                        <button type="button"
-                                class="btn btn-sm btn-icon btn-light panel-toggle"
-                                data-panel-target="uvl"
-                                data-bs-toggle="tooltip"
-                                title="Collapse / expand">
-                            <i class="ki-duotone ki-down fs-3 panel-toggle-icon"></i>
-                        </button>
-                        <img src="{{ url_for('static', filename='media/logos/uvl_logo.svg') }}"
-                             alt="UVL" class="panel-header-logo" height="30" width="auto" />
-                        <span class="text-muted small text-nowrap" id="workbench-uvl-size">
-                            {% if selected_file %}{{ selected_file.get_formatted_size() }}{% endif %}
-                        </span>
-                    </div>
-                    <div class="d-flex align-items-center gap-2 panel-header-actions flex-wrap">
-                        <button type="button" class="btn btn-sm btn-icon btn-light" id="workbench-copy-uvl"
-                                data-bs-toggle="tooltip" title="Copy UVL to clipboard">
-                            <i class="ki-duotone ki-copy fs-3"></i>
-                        </button>
-                        <div class="dropdown">
-                            <button class="btn btn-sm btn-icon btn-light dropdown-toggle" type="button"
-                                    data-bs-toggle="dropdown" title="Export model">
-                                <i class="ki-duotone ki-file-down fs-3"><span class="path1"></span><span class="path2"></span></i>
-                            </button>
-                            <ul class="dropdown-menu dropdown-menu-end" id="workbench-export-menu">
-                                <li><a class="dropdown-item" href="#" data-export="uvl">UVL</a></li>
-                                <li><a class="dropdown-item" href="#" data-export="glencoe">Glencoe</a></li>
-                                <li><a class="dropdown-item" href="#" data-export="dimacs">DIMACS</a></li>
-                                <li><a class="dropdown-item" href="#" data-export="splot">SPLOT</a></li>
-                            </ul>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-light" id="workbench-export-latex"
-                                data-bs-toggle="tooltip" title="Export to LaTeX">
-                            <span class="small fw-semibold" style="font-family: serif; letter-spacing: 0.05em;">L<span style="font-size: 0.75em; vertical-align: 0.15em; margin: 0 -0.1em;">A</span>T<span style="font-size: 0.75em; vertical-align: -0.2em; margin: 0 -0.1em;">E</span>X</span>
-                        </button>
-
-
-                        <a href="{% if selected_file %}{{ ide_url(selected_file) }}{% else %}#{% endif %}"
-                           id="workbench-ide-link" target="_blank" rel="noopener"
-                           class="btn btn-sm btn-light d-inline-flex align-items-center"
-                           data-bs-toggle="tooltip" title="Open in Flamapy IDE">
-                            <span class="me-2 small">Open with</span>
-                            <img src="{{ url_for('static', filename='media/logos/flamapy_ide.svg') }}"
-                                 alt="Flamapy IDE" style="height: 14px; width: auto;" />
-                        </a>
-                    </div>
-                </div>
-                <div class="card-body p-0 panel-body position-relative">
-                    <textarea id="uvlEditor" class="d-none">{% if uvl_content %}{{ uvl_content }}{% endif %}</textarea>
-                    <div id="uvlSkeleton" class="uvl-skeleton {% if not selected_file %}d-none {% endif %}p-4">
-                        <span class="skeleton skeleton-line" style="width: 25%;"></span>
-                        <span class="skeleton skeleton-line" style="width: 55%; margin-left: 1rem;"></span>
-                        <span class="skeleton skeleton-line" style="width: 40%; margin-left: 2rem;"></span>
-                        <span class="skeleton skeleton-line" style="width: 70%; margin-left: 3rem;"></span>
-                        <span class="skeleton skeleton-line" style="width: 50%; margin-left: 4rem;"></span>
-                        <span class="skeleton skeleton-line" style="width: 60%; margin-left: 3rem;"></span>
-                        <span class="skeleton skeleton-line" style="width: 35%; margin-left: 2rem;"></span>
-                        <span class="skeleton skeleton-line" style="width: 20%;"></span>
-                        <span class="skeleton skeleton-line" style="width: 65%; margin-left: 1rem;"></span>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-lg-5 col-12 workbench-factlabel-row">
-            <div class="card panel-section" data-panel-key="factlabel">
-                <div class="card-header py-2 px-3 panel-header">
-                    <div class="d-flex align-items-center gap-2 min-w-0">
-                        <button type="button"
-                                class="btn btn-sm btn-icon btn-light panel-toggle"
-                                data-panel-target="factlabel"
-                                data-bs-toggle="tooltip"
-                                title="Collapse / expand">
-                            <i class="ki-duotone ki-down fs-3 panel-toggle-icon"></i>
-                        </button>
-                        <img src="{{ url_for('static', filename='media/logos/factlabel_logo.svg') }}"
-                             alt="FM Fact Label" class="panel-header-logo" height="30" width="auto" />
-                    </div>
-                    <div class="d-flex align-items-center gap-2 panel-header-actions flex-wrap">
-                        <div class="dropdown">
-                            <button type="button"
-                                    class="btn btn-sm btn-icon btn-light"
-                                    data-bs-toggle="dropdown"
-                                    data-bs-auto-close="outside"
-                                    title="Display options">
-                                <i class="ki-duotone ki-setting-2 fs-3">
-                                    <span class="path1"></span><span class="path2"></span>
-                                </i>
-                            </button>
-                            <div class="dropdown-menu dropdown-menu-end p-3" style="min-width: 220px;">
-                                <div class="form-check form-check-sm mb-2">
-                                    <input class="form-check-input" type="checkbox" id="collapseZeroValues" checked>
-                                    <label class="form-check-label small" for="collapseZeroValues">Collapse zero values</label>
-                                </div>
-                                <div class="form-check form-check-sm">
-                                    <input class="form-check-input" type="checkbox" id="collapseSubProperties" checked>
-                                    <label class="form-check-label small" for="collapseSubProperties">Collapse sub-properties</label>
-                                </div>
-                            </div>
-                        </div>
-                        <button type="button"
-                                id="workbench-factlabel-download"
-                                class="btn btn-sm btn-icon btn-light"
-                                data-bs-toggle="tooltip" title="Download SVG">
-                            <i class="ki-duotone ki-file-down fs-3">
-                                <span class="path1"></span><span class="path2"></span>
-                            </i>
-                        </button>
-                        <a href="{% if selected_file %}{{ factlabel_url(selected_file) }}{% else %}#{% endif %}"
-                           id="workbench-factlabel-external"
-                           target="_blank" rel="noopener"
-                           class="btn btn-sm btn-light d-inline-flex align-items-center"
-                           data-bs-toggle="tooltip" title="Open FactLabel in new tab">
-                            <span class="me-2 small">Open with</span>
-                            <img src="{{ url_for('static', filename='media/logos/factlabel_logo.svg') }}"
-                                 alt="FM Fact Label" style="height: 14px; width: auto;" />
-                        </a>
-                    </div>
-                </div>
-                <div class="card-body panel-body">
-                    <div id="FMFactLabelWrapper" class="w-100 position-relative">
-                        <svg id="FMFactLabelChart" class="chart w-100" preserveAspectRatio="xMinYMin meet"></svg>
-                        <div id="factLabelSkeleton" class="factlabel-skeleton {% if not selected_file %}d-none{% endif %}">
-                            <span class="skeleton skeleton-line xl mb-3" style="width: 50%;"></span>
-                            <span class="skeleton skeleton-line" style="width: 80%;"></span>
-                            <span class="skeleton skeleton-line" style="width: 65%;"></span>
-                            <span class="skeleton skeleton-block mt-3" style="height: 140px;"></span>
-                            <span class="skeleton skeleton-line mt-3" style="width: 70%;"></span>
-                            <span class="skeleton skeleton-line" style="width: 55%;"></span>
-                            <span class="skeleton skeleton-block mt-3" style="height: 100px;"></span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>{# /row workbench-panels-grid #}
+    {# Side-by-side panels: rendered via dataset.detail_panel_template() #}
+    {% include (dataset.detail_panel_template() if dataset.detail_panel_template is defined else 'dataset/_uvl_workbench.html') %}
     </div>{# /col-lg-9 workbench-panels #}
     {% endif %}
 
@@ -1395,6 +1255,11 @@ function fetchAndApplyContent(fileId) {
             if (ideLink) ideLink.href = data.ide_url;
             const fl = document.getElementById('workbench-factlabel-external');
             if (fl) fl.href = data.factlabel_external_url;
+            const dlJson = document.getElementById('pokehub-download-json');
+            if (dlJson && data.download_url) dlJson.href = data.download_url;
+            if (data.pokehub_data) {
+                renderPokehubTeam(data.name, data.pokehub_data);
+            }
             renderFactLabelContent(data.factlabel, data.factlabel_ready);
         })
         .catch(err => {
@@ -1402,6 +1267,83 @@ function fetchAndApplyContent(fileId) {
             applyUvlContent(`[Error loading model: ${err}]`);
             setFactLabelLoading(false);
         });
+}
+
+function renderPokehubTeam(filename, teamData) {
+    const fnEl = document.getElementById('pokehub-team-filename');
+    if (fnEl && filename) fnEl.textContent = filename;
+
+    const tagsEl = document.getElementById('pokehub-team-tags');
+    if (tagsEl) {
+        const tags = (teamData && teamData.tags) || {};
+        const badges = [];
+        if (tags.reglamento) badges.push(`<span class="badge badge-light-primary">Reglamento: ${escapeHtml(tags.reglamento)}</span>`);
+        if (tags.modalidad) badges.push(`<span class="badge badge-light-info">Modalidad: ${escapeHtml(tags.modalidad)}</span>`);
+        if (tags.generacion !== null && tags.generacion !== undefined) {
+            badges.push(`<span class="badge badge-light-success">Gen ${escapeHtml(String(tags.generacion))}</span>`);
+        }
+        badges.push(tags.monotype
+            ? '<span class="badge badge-light-warning">Monotype: Yes</span>'
+            : '<span class="badge badge-light">Monotype: No</span>');
+        tagsEl.innerHTML = badges.join('');
+    }
+
+    const membersEl = document.getElementById('pokehub-team-members');
+    if (!membersEl) return;
+    const equipo = (teamData && Array.isArray(teamData.equipo)) ? teamData.equipo : [];
+    if (!equipo.length) {
+        membersEl.innerHTML = '<div class="col-12 text-muted small">No Pokémon found in team.</div>';
+        return;
+    }
+
+    membersEl.innerHTML = equipo.map((p) => {
+        const displayName = p.mote ? `${escapeHtml(p.mote)} (${escapeHtml(p.nombre)})` : escapeHtml(p.nombre);
+        const genderBadge = p.genero === true
+            ? '<span class="badge badge-light-primary ms-1">♂</span>'
+            : (p.genero === false ? '<span class="badge badge-light-danger ms-1">♀</span>' : '');
+        const shinyBadge = p.shiny ? '<span class="badge badge-light-warning ms-1">★ Shiny</span>' : '';
+        const types = [p.tipo1, p.tipo2].filter(Boolean).map(t => `<span class="badge badge-secondary me-1">${escapeHtml(t)}</span>`).join('');
+        const moves = Array.isArray(p.movimientos)
+            ? p.movimientos.map(m => `<span class="badge badge-light fw-normal me-1 mb-1">${escapeHtml(m)}</span>`).join('')
+            : '';
+
+        return `
+        <div class="col-md-6 col-12">
+            <div class="border rounded p-3 h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="fw-bold text-gray-900 fs-6">${displayName}</span>
+                        ${genderBadge}
+                        ${shinyBadge}
+                        <span class="text-muted small ms-2">Lv. ${escapeHtml(String(p.nivel))}</span>
+                    </div>
+                    <div>${types}</div>
+                </div>
+                <div class="small text-gray-700 mb-2">
+                    <div><strong>Ability:</strong> ${escapeHtml(p.habilidad)} · <strong>Nature:</strong> ${escapeHtml(p.naturaleza)}</div>
+                    <div><strong>Item:</strong> ${escapeHtml(p.objeto || 'None')} · <strong>Tera:</strong> ${escapeHtml(p['tera-type'])}</div>
+                </div>
+                <div class="mb-2">${moves}</div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered text-center mb-0 fs-8">
+                        <thead class="bg-light fw-bold">
+                            <tr><th>HP</th><th>Atk</th><th>Def</th><th>SpA</th><th>SpD</th><th>Spe</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>${escapeHtml(String(p.vida))}</td>
+                                <td>${escapeHtml(String(p.ataque))}</td>
+                                <td>${escapeHtml(String(p.defensa))}</td>
+                                <td>${escapeHtml(String(p.ataque_esp))}</td>
+                                <td>${escapeHtml(String(p.defensa_esp))}</td>
+                                <td>${escapeHtml(String(p.velocidad))}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>`;
+    }).join('');
 }
 
 function setUvlLoading(loading) {

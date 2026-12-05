@@ -561,7 +561,23 @@
 														<span class="path2"></span>
 													</i>
 												</span>
-												<span class="menu-title">Upload dataset</span>
+												<span class="menu-title">Upload UVL dataset</span>
+											</a>
+											<!--end:Menu link-->
+										</div>
+										<!--end:Menu item-->
+
+										<!--begin:Menu item-->
+										<div class="menu-item">
+											<!--begin:Menu link-->
+											<a class="menu-link {{ 'active' if request.endpoint == 'pokehub.create_pokehub_dataset' else '' }}" href="{{ url_for('pokehub.create_pokehub_dataset') }}">
+												<span class="menu-icon">
+													<i class="ki-duotone ki-folder-up fs-2">
+														<span class="path1"></span>
+														<span class="path2"></span>
+													</i>
+												</span>
+												<span class="menu-title">Upload Pokéhub dataset</span>
 											</a>
 											<!--end:Menu link-->
 										</div>

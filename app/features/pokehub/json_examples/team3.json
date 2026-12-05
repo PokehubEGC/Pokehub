@@ -1,0 +1,60 @@
+{
+  "tags": {
+    "reglamento": "Monotype Cup",
+    "generacion": null,
+    "monotype": true,
+    "modalidad": "Individuales"
+  },
+  "equipo": [
+    {
+      "nombre": "Gyarados",
+      "mote": "Paco",
+      "tipo1": "Agua",
+      "tipo2": "Volador",
+      "genero": true,
+      "naturaleza": "Firme",
+      "habilidad": "Autoestima",
+      "nivel": 60,
+      "movimientos": [
+        "Cascada",
+        "Danza Dragón",
+        "Terremoto",
+        "Bote"
+      ],
+      "objeto": "Botas Gruesas",
+      "tera-type": "Volador",
+      "shiny": true,
+      "vida": 205,
+      "ataque": 215,
+      "ataque_esp": 90,
+      "defensa": 115,
+      "defensa_esp": 140,
+      "velocidad": 150
+    },
+    {
+      "nombre": "Milotic",
+      "mote": null,
+      "tipo1": "Agua",
+      "tipo2": null,
+      "genero": false,
+      "naturaleza": "Osada",
+      "habilidad": "Escama Especial",
+      "nivel": 60,
+      "movimientos": [
+        "Escaldar",
+        "Recuperación",
+        "Rayo Hielo",
+        "Niebla"
+      ],
+      "objeto": null,
+      "tera-type": "Agua",
+      "shiny": false,
+      "vida": 220,
+      "ataque": 85,
+      "ataque_esp": 145,
+      "defensa": 160,
+      "defensa_esp": 180,
+      "velocidad": 120
+    }
+  ]
+}

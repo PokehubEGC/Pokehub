@@ -56,15 +56,19 @@ def _distributions(dataset, host_url):
     base = host_url.rstrip("/")
     doi = dataset.ds_meta_data.dataset_doi or ""
     out = []
-    for fm in dataset.feature_models:
-        for f in fm.hubfiles:
-            out.append(
-                {
-                    "name": f.name,
-                    "url": f"{base}/doi/{doi}/files/raw/{quote(f.name, safe='')}",
-                    "size": int(f.size) if f.size is not None else 0,
-                }
-            )
+    files = (
+        dataset.files()
+        if hasattr(dataset, "files") and callable(dataset.files)
+        else [f for fm in dataset.feature_models for f in fm.hubfiles]
+    )
+    for f in files:
+        out.append(
+            {
+                "name": f.name,
+                "url": f"{base}/doi/{doi}/files/raw/{quote(f.name, safe='')}",
+                "size": int(f.size) if f.size is not None else 0,
+            }
+        )
     return out
 
 

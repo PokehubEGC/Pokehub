@@ -54,7 +54,14 @@ def index_dataset(dataset):
         if hubfile_metrics and hubfile_metrics.features is not None:
             total_features += hubfile_metrics.features
         else:
-            metrics_complete = False
+            pokehub_model = getattr(hubfile, "pokehub_model", None)
+            if pokehub_model and pokehub_model.pokemon_count:
+                total_features += pokehub_model.pokemon_count
+            else:
+                metrics_complete = False
+
+    if total_features == 0 and dataset.ds_meta_data.ds_metrics and dataset.ds_meta_data.ds_metrics.number_of_features:
+        total_features = dataset.ds_meta_data.ds_metrics.number_of_features
 
     # DSMetrics holds the dataset-level aggregate. When some (or all) models have
     # no metrics the per-model sum undercounts, so the aggregate takes over if larger.
@@ -80,6 +87,7 @@ def index_dataset(dataset):
         "type": "dataset",
         "id": dataset.id,
         "dataset_id": dataset.id,
+        "dataset_kind": getattr(dataset, "dataset_kind", "uvl") or "uvl",
         "title": dataset.ds_meta_data.title,
         "description": dataset.ds_meta_data.description,
         "publication_doi": dataset.ds_meta_data.publication_doi,
@@ -110,8 +118,8 @@ def index_dataset(dataset):
         "published_at": (dataset.ds_meta_data.published_at or dataset.created_at).isoformat(),
         "total_size_in_bytes": dataset.get_file_total_size(),
         "files_count": dataset.get_files_count(),
-        "number_of_features": total_features,
-        "number_of_models": number_of_models,
+        "number_of_features": total_features,  # Suma de features/pokémon de todos los hubfiles
+        "number_of_models": number_of_models,  # Cantidad de hubfiles/modelos
         "likes": rating_counts["likes"],
         "dislikes": rating_counts["dislikes"],
         "net_likes": rating_counts["likes"] - rating_counts["dislikes"],
@@ -165,15 +173,27 @@ def index_hubfile(hubfile):
 
     search = ElasticsearchService()
 
-    dataset = hubfile.feature_model.dataset if hubfile.feature_model else None
+    dataset = hubfile.dataset or (hubfile.feature_model.dataset if hubfile.feature_model else None)
 
     if not dataset or not dataset.ds_meta_data.dataset_doi:
         logger.info("[SKIP] Hubfile %s skipped (no dataset or dataset has no DOI).", hubfile.id)
         return
 
-    # Obtener número de features del hubfile desde HubfileMetrics
+    # Obtener número de features del hubfile desde HubfileMetrics o PokehubModel
     hubfile_metrics = HubfileMetrics.query.filter_by(hubfile_id=hubfile.id).first()
-    number_of_features = hubfile_metrics.features if hubfile_metrics else 0
+    pokehub_model = getattr(hubfile, "pokehub_model", None)
+    if hubfile_metrics and hubfile_metrics.features is not None:
+        number_of_features = hubfile_metrics.features
+    elif pokehub_model and pokehub_model.pokemon_count:
+        number_of_features = pokehub_model.pokemon_count
+    else:
+        number_of_features = 0
+
+    file_type_label = (
+        dataset.file_type_label()
+        if hasattr(dataset, "file_type_label")
+        else ("JSON file" if hubfile.name.lower().endswith(".json") else "UVL file")
+    )
 
     doc = {
         "type": "hubfile",
@@ -182,6 +202,8 @@ def index_hubfile(hubfile):
         "content": hubfile.name,
         "feature_model_id": hubfile.feature_model_id,
         "dataset_id": dataset.id,
+        "dataset_kind": getattr(dataset, "dataset_kind", "uvl") or "uvl",
+        "file_type_label": file_type_label,
         "dataset_doi": dataset.get_uvlhub_doi(),
         "dataset_title": dataset.ds_meta_data.title,
         "checksum": hubfile.checksum,

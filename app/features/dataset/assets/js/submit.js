@@ -20,6 +20,12 @@ export function initializeSubmit() {
         const datasetType = document.querySelector('input[name="dataset_type"]:checked')?.value || 'draft';
         formData.append("dataset_type", datasetType);
 
+        // Dataset kind (uvl or pokehub)
+        const datasetKind = document.querySelector('input[name="dataset_kind"]')?.value;
+        if (datasetKind) {
+            formData.append("dataset_kind", datasetKind);
+        }
+
         // Dataset fields
         formData.append("title", document.querySelector('input[name="title"]').value);
         formData.append("description", tinymce.get("dataset_editor").getContent());
