@@ -18,7 +18,10 @@ def test_sandbox_by_default_in_development(monkeypatch):
 
 def test_fakenodo_url(monkeypatch):
     monkeypatch.setenv("ZENODO_API_URL", "http://localhost/fakenodo")
-    assert zenodo_record_url(5) == "http://localhost/fakenodo/5"
+    assert zenodo_record_url(5) == "/fakenodo/5"
+
+    monkeypatch.setenv("ZENODO_API_URL", "http://localhost:5000/fakenodo")
+    assert zenodo_record_url(5) == "/fakenodo/5"
 
 
 def test_fakenodo_docker_internal_url_returns_relative_path(monkeypatch):
