@@ -333,15 +333,20 @@ class UploadIngestService:
         self.logger.info(f"[INGEST] {ext_clean} files in staging: {len(staged_paths)} (dir: {stage_dir})")
         return stage_dir, sorted(staged_paths)
 
-    def prepare_uvls(self, temp_root: str) -> tuple[str, list[str]]:
-        """Return a stage containing only persistable files. The caller owns cleanup.
-
-        The legacy caller has no partial-import confirmation. Inspect every ZIP
-        candidate, then discard the whole stage if any model was rejected.
-        """
+    def _prepare_models(
+        self,
+        temp_root: str,
+        *,
+        extension: str,
+        validator,
+        stage_prefix: str,
+        format_label: str,
+    ) -> tuple[str, list[str]]:
+        """Stage loose files and secure-ZIP candidates for a specific format."""
+        ext_lower = extension.lower() if extension.startswith(".") else f".{extension.lower()}"
         root = Path(temp_root)
         root.mkdir(parents=True, exist_ok=True)
-        stage = Path(tempfile.mkdtemp(prefix="_uvl_stage_", dir=root))
+        stage = Path(tempfile.mkdtemp(prefix=stage_prefix, dir=root))
         seen = set()
         folders = {}
         files = set()
@@ -350,8 +355,7 @@ class UploadIngestService:
         budget = ZipBudget()
 
         def stage_file(source: Path, relative: Path) -> None:
-            # The downstream walker requires a lower-case .uvl suffix.
-            relative = relative.with_suffix(".uvl")
+            relative = relative.with_suffix(ext_lower)
             with source.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
             key_parts = tuple(unicodedata.normalize("NFC", part).casefold() for part in relative.parts)
@@ -388,16 +392,20 @@ class UploadIngestService:
         try:
             for source in sorted(root.rglob("*")):
                 first = source.relative_to(root).parts[0]
-                if first in {"_uvl_stage", "_extracted_zips"} or first.startswith("_uvl_stage_"):
+                if (
+                    first in {"_uvl_stage", "_json_stage", "_extracted_zips"}
+                    or first.startswith("_uvl_stage_")
+                    or first.startswith("_json_stage_")
+                ):
                     continue
-                if source.is_file() and source.suffix.lower() == ".uvl":
+                if source.is_file() and source.suffix.lower() == ext_lower:
                     stage_file(source, Path(self._strip_uuid_prefix(source.name)))
 
             for archive in sorted(root.iterdir()):
                 if not archive.is_file() or archive.suffix.lower() != ".zip":
                     continue
                 with process_zip(
-                    archive, extensions={".uvl"}, validator=validate_uvl, strip_wrapper=True, budget=budget
+                    archive, extensions={ext_lower}, validator=validator, strip_wrapper=True, budget=budget
                 ) as result:
                     for candidate in result.accepted:
                         stage_file(candidate.local_path, Path(candidate.relative_path))
@@ -406,19 +414,36 @@ class UploadIngestService:
                         rejected.append(f"{failure.original_path}: {reasons}")
 
             if rejected:
-                raise ValueError("ZIP contains rejected UVL models. " + "; ".join(rejected))
+                raise ValueError(f"ZIP contains rejected {format_label} models. " + "; ".join(rejected))
             if not staged:
-                raise ValueError("No .uvl files were found after processing the uploaded zips and loose files.")
-            self.logger.info("[INGEST] UVLs staged: %s", len(staged))
+                raise ValueError(f"No {ext_lower} files were found after processing the uploaded zips and loose files.")
+            self.logger.info("[INGEST] %ss staged: %s", format_label, len(staged))
             return str(stage), sorted(staged)
         except BaseException as error:
             try:
                 shutil.rmtree(stage)
             except Exception:
-                error.add_note("UVL staging directory cleanup also failed.")
+                error.add_note(f"{format_label} staging directory cleanup also failed.")
             raise
 
+    def prepare_uvls(self, temp_root: str) -> tuple[str, list[str]]:
+        """Return a stage containing only persistable UVL files. The caller owns cleanup."""
+        return self._prepare_models(
+            temp_root,
+            extension=".uvl",
+            validator=validate_uvl,
+            stage_prefix="_uvl_stage_",
+            format_label="UVL",
+        )
+
     def prepare_jsons(self, temp_root: str) -> Tuple[str, List[str]]:
-        """Stage every uploaded JSON under ``_json_stage`` preserving the folder
-        structure found inside uploaded ZIPs."""
-        return self.prepare_files(temp_root, extension=".json")
+        """Return a stage containing only validated Pokéhub JSON files using the secure ZIP processor."""
+        from app.features.pokehub.validators import validate_json
+
+        return self._prepare_models(
+            temp_root,
+            extension=".json",
+            validator=validate_json,
+            stage_prefix="_json_stage_",
+            format_label="JSON",
+        )
