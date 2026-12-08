@@ -22,11 +22,14 @@ from app.features.dataset.decorators import is_dataset_owner
 from app.features.dataset.services import DataSetService, DOIMappingService, DSDownloadRecordService, DSMetaDataService
 from app.features.hubfile import hubfile_bp
 from app.features.hubfile.cart import ModelCart
+from app.features.hubfile.github_importer import GitHubImportError
+from app.features.hubfile.import_service import ModelImportService
 from app.features.hubfile.services import (
     HubfileDownloadRecordService,
     HubfileService,
     HubfileViewRecordService,
 )
+from app.features.hubfile.zip_processor import ZipImportError
 
 hubfile_view_record_service = HubfileViewRecordService()
 hubfile_download_record_service = HubfileDownloadRecordService()
@@ -37,6 +40,14 @@ hubfile_service = HubfileService()
 dataset_service = DataSetService()
 ds_download_record_service = DSDownloadRecordService()
 model_cart = ModelCart()
+model_import_service = ModelImportService()
+
+_ZIP_ERROR_HTTP_STATUS = {
+    "compressed_size_limit": 413,
+    "expanded_size_limit": 413,
+    "batch_size_limit": 413,
+    "zip_io_error": 500,
+}
 
 
 @hubfile_bp.get("/model-cart")
@@ -422,6 +433,53 @@ def list_github_files():
     except Exception as e:
         current_app.logger.exception(f"Unexpected error in list_github_files: {e}")
         return jsonify({"message": f"Unexpected error: {str(e)}"}), 500
+
+
+@hubfile_bp.route("/hubfile/import-github", methods=["POST"])
+@login_required
+def import_from_github():
+    """Import model files from a public GitHub repository archive via the secure ZIP pipeline."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"code": "invalid_request", "message": "Request body must be a JSON object."}), 400
+
+    raw_url = data.get("github_url") if "github_url" in data else data.get("repo_url")
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return jsonify({"code": "invalid_url", "message": "Field 'github_url' must be a non-empty string."}), 400
+    repo_url = raw_url.strip()
+
+    branch = data.get("branch")
+    if branch is not None and not isinstance(branch, str):
+        return jsonify({"code": "invalid_request", "message": "Field 'branch' must be a string."}), 400
+
+    folder = data.get("folder") if "folder" in data else data.get("folder_path")
+    if folder is not None and not isinstance(folder, str):
+        return jsonify({"code": "invalid_request", "message": "Field 'folder' must be a string."}), 400
+
+    dataset_kind = data.get("dataset_kind")
+    if dataset_kind is not None and not isinstance(dataset_kind, str):
+        return jsonify({"code": "invalid_request", "message": "Field 'dataset_kind' must be a string."}), 400
+
+    try:
+        result = model_import_service.import_from_github(
+            repo_url,
+            dataset_kind=dataset_kind or "uvl",
+            branch=branch,
+            folder=folder,
+            dest_dir=current_user.temp_folder(),
+        )
+    except GitHubImportError as exc:
+        return jsonify({"code": exc.code, "message": str(exc)}), exc.status_code
+    except ZipImportError as exc:
+        status = _ZIP_ERROR_HTTP_STATUS.get(exc.code, 400)
+        return jsonify({"code": exc.code, "message": str(exc)}), status
+    except ValueError as exc:
+        return jsonify({"code": "invalid_request", "message": str(exc)}), 400
+    except Exception:
+        current_app.logger.exception("Unexpected error in /hubfile/import-github")
+        return jsonify({"code": "internal_error", "message": "Unexpected error importing from GitHub."}), 500
+
+    return jsonify(result.to_dict()), 200
 
 
 @hubfile_bp.route("/hubfile/delete", methods=["POST"])
