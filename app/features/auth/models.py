@@ -2,6 +2,7 @@ from datetime import datetime
 
 import pytz
 from flask_login import UserMixin
+from sqlalchemy import false
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import db
@@ -21,7 +22,7 @@ class User(db.Model, UserMixin):
     # TOTP two-factor authentication. The secret is only stored once the user
     # has proven, with a first valid code, that their authenticator app has it.
     otp_secret = db.Column(db.String(32), nullable=True)
-    otp_enabled = db.Column(db.Boolean, default=False, nullable=False)
+    otp_enabled = db.Column(db.Boolean, default=False, server_default=false(), nullable=False)
     # Last TOTP time step accepted, so a code cannot be replayed within its window.
     otp_last_used_step = db.Column(db.BigInteger, nullable=True)
     api_keys = db.relationship("ApiKey", back_populates="user", cascade="all, delete-orphan")
