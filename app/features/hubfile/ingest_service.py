@@ -7,15 +7,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.features.flamapy.uvl_validator import validate_uvl
-from app.features.pokehub.validators import validate_json
 from app.features.hubfile.zip_processor import ZipBudget, process_zip
+from app.features.pokehub.validators import validate_json
 
 UUID_PREFIX_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_")
 
-DEFAULT_VALIDATORS = {
-    ".uvl": validate_uvl,
-    ".json": validate_json
-}
+DEFAULT_VALIDATORS = {".uvl": validate_uvl, ".json": validate_json}
 
 
 @dataclass

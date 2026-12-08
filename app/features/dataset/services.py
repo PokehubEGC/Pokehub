@@ -1,4 +1,3 @@
-from app.features.dataset.exceptions import DatasetMetadataValidationError
 import hashlib
 import json
 import logging
@@ -24,6 +23,7 @@ from werkzeug.utils import secure_filename
 
 from app import db
 from app.features.auth.models import User
+from app.features.dataset.exceptions import DatasetMetadataValidationError
 from app.features.dataset.forms import AuthorForm, DataSetForm, FeatureModelForm
 from app.features.dataset.models import (
     DataSet,

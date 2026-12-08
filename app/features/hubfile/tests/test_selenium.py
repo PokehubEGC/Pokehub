@@ -1,8 +1,11 @@
+import tempfile
 import time
+from pathlib import Path
 
 import pytest
 from selenium.common.exceptions import NoSuchElementException
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
@@ -287,5 +290,137 @@ def test_latex_export_modal_can_be_opened_multiple_times():
     except (NoSuchElementException, AssertionError) as e:
         raise AssertionError(f"Modal reusability test failed: {e}")
 
+    finally:
+        close_driver(driver)
+
+
+# ---------- Multiformat Dropzone & GitHub Import UI Tests ----------
+
+
+def _login_as_user1(driver, wait, host):
+    driver.get(f"{host}/login")
+    email_field = wait.until(EC.presence_of_element_located((By.NAME, "email")))
+    password_field = driver.find_element(By.NAME, "password")
+    email_field.clear()
+    email_field.send_keys("user1@example.com")
+    password_field.clear()
+    password_field.send_keys("1234")
+    password_field.send_keys(Keys.RETURN)
+    wait.until(lambda d: "/login" not in d.current_url)
+
+
+def _open_step2_upload(driver, wait, host, path="/datasets/upload"):
+    driver.get(f"{host}{path}")
+    wait.until(EC.presence_of_element_located((By.ID, "stepper_upload_dataset")))
+
+    title_inputs = driver.find_elements(By.NAME, "title")
+    if title_inputs and title_inputs[0].is_displayed() and not title_inputs[0].get_attribute("value"):
+        title_inputs[0].send_keys("Selenium Multiformat Test Dataset")
+
+    continue_btn = wait.until(EC.element_to_be_clickable((By.ID, "continue_button")))
+    continue_btn.click()
+
+
+def test_dropzone_multiformat_and_file_rejection_breakdown():
+    """Verify multiformat Dropzone configuration and UI breakdown on rejected files."""
+    driver = initialize_driver()
+    wait = WebDriverWait(driver, 15)
+
+    try:
+        host = get_host_for_selenium_testing()
+        _login_as_user1(driver, wait, host)
+        _open_step2_upload(driver, wait, host, "/datasets/upload")
+
+        dropzone = wait.until(EC.presence_of_element_located((By.ID, "uvl_dropzone")))
+        accepted = dropzone.get_attribute("data-accepted-files") or ""
+        assert ".uvl" in accepted
+        assert ".zip" in accepted
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bad_uvl = Path(tmpdir) / "invalid_syntax.uvl"
+            bad_uvl.write_text("not a valid uvl file {{{", encoding="utf-8")
+
+            file_input = wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "input.dz-hidden-input")))
+            file_input.send_keys(str(bad_uvl))
+
+            wait.until(lambda d: "invalid_syntax.uvl" in d.find_element(By.ID, "stepper_upload_dataset").text)
+            step_text = driver.find_element(By.ID, "stepper_upload_dataset").text
+            assert "invalid_syntax.uvl" in step_text
+    finally:
+        close_driver(driver)
+
+
+def test_github_import_form_and_detailed_breakdown_in_ui():
+    """Verify GitHub import form fields and rendered breakdown of imported/rejected files."""
+    driver = initialize_driver()
+    wait = WebDriverWait(driver, 15)
+
+    try:
+        host = get_host_for_selenium_testing()
+        _login_as_user1(driver, wait, host)
+        _open_step2_upload(driver, wait, host, "/datasets/upload")
+
+        repo_input = wait.until(EC.visibility_of_element_located((By.ID, "github_repo_url")))
+        branch_input = driver.find_element(By.ID, "github_branch")
+        path_input = driver.find_element(By.ID, "github_path")
+
+        assert branch_input.get_attribute("value") == "main"
+
+        repo_input.clear()
+        repo_input.send_keys("https://github.com/example/uvl-models")
+        branch_input.clear()
+        branch_input.send_keys("dev")
+        path_input.clear()
+        path_input.send_keys("models/")
+
+        driver.execute_script("""
+            window.__originalFetch = window.fetch;
+            window.fetch = function(url, options) {
+                if (typeof url === 'string' && url.includes('/hubfile/list-github-files')) {
+                    return Promise.resolve(new Response(JSON.stringify({
+                        files: ['valid_model.uvl', 'broken_model.uvl']
+                    }), {
+                        status: 200,
+                        headers: { 'Content-Type': 'application/json' }
+                    }));
+                }
+                if (typeof url === 'string' && url.includes('/hubfile/upload-github')) {
+                    const payload = options && options.body ? JSON.parse(options.body) : {};
+                    if (payload.file_path && payload.file_path.includes('broken_model.uvl')) {
+                        return Promise.resolve(new Response(JSON.stringify({
+                            message: 'Invalid UVL syntax at line 3'
+                        }), {
+                            status: 400,
+                            headers: { 'Content-Type': 'application/json' }
+                        }));
+                    }
+                    return Promise.resolve(new Response(JSON.stringify({
+                        filename: 'temp_valid_model.uvl'
+                    }), {
+                        status: 200,
+                        headers: { 'Content-Type': 'application/json' }
+                    }));
+                }
+                return window.__originalFetch.apply(this, arguments);
+            };
+            """)
+
+        wait.until(EC.element_to_be_clickable((By.ID, "github_upload_btn"))).click()
+        file_list = wait.until(EC.visibility_of_element_located((By.ID, "github_file_list_container")))
+        assert "valid_model.uvl" in file_list.text
+        assert "broken_model.uvl" in file_list.text
+
+        wait.until(EC.element_to_be_clickable((By.ID, "github_upload_btn"))).click()
+
+        fast_wait = WebDriverWait(driver, 5, poll_frequency=0.1)
+        status_box = fast_wait.until(
+            lambda d: (
+                d.find_element(By.ID, "github_upload_status")
+                if "Downloaded 1 file(s) successfully" in d.find_element(By.ID, "github_upload_status").text
+                else False
+            )
+        )
+        assert "Failed: 1" in status_box.text
+        fast_wait.until(lambda d: "valid_model.uvl" in d.find_element(By.TAG_NAME, "body").text)
     finally:
         close_driver(driver)
