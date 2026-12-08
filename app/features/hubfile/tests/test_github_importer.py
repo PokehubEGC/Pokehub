@@ -2,6 +2,7 @@
 
 import io
 import json
+import shutil
 import zipfile
 from unittest.mock import patch
 
@@ -78,6 +79,7 @@ class _FakeStreamResponse:
         body: bytes = b"",
         headers: dict[str, str] | None = None,
         text: str = "",
+        json_data=None,
         chunks: list[bytes] | None = None,
         stream_exc: Exception | None = None,
     ):
@@ -85,10 +87,16 @@ class _FakeStreamResponse:
         self._body = body
         self.headers = headers or {}
         self.text = text
+        self._json_data = json_data
         self._chunks = chunks
         self._stream_exc = stream_exc
         self.closed = False
         self.chunks_yielded = 0
+
+    def json(self):
+        if self._json_data is not None:
+            return self._json_data
+        return json.loads(self.text)
 
     def iter_content(self, chunk_size: int = 65536):
         if self._chunks is not None:
@@ -107,6 +115,10 @@ class _FakeStreamResponse:
 
     def close(self):
         self.closed = True
+
+
+def _public_repo_resp() -> _FakeStreamResponse:
+    return _FakeStreamResponse(status_code=200, json_data={"private": False, "visibility": "public"})
 
 
 # ---------- URL validation & anti-SSRF ----------
@@ -162,6 +174,7 @@ def test_parse_github_url_accepts_valid_forms(url, branch, folder, expected):
         ("http://localhost/owner/repo", "invalid_host"),
         ("https://user:pass@github.com/owner/repo", "invalid_url"),
         ("https://github.com:8443/owner/repo", "invalid_url"),
+        ("https://github.com:443/owner/repo", "invalid_url"),
         ("https://github.com/only-owner", "invalid_url"),
         ("https://github.com/owner/repo?token=123", "invalid_url"),
         ("https://github.com/owner/repo#readme", "invalid_url"),
@@ -195,7 +208,38 @@ def test_build_zipball_url_default_and_branch():
     assert build_zipball_url(ref_branch) == "https://api.github.com/repos/PokehubEGC/Pokehub/zipball/feature/v2"
 
 
-# ---------- Download, redirect, branch/folder & mixed batch ----------
+# ---------- Public repository enforcement ----------
+
+
+@pytest.mark.parametrize(
+    "metadata_payload",
+    [
+        {"private": True, "visibility": "private"},
+        {"private": False, "visibility": "internal"},
+        {"visibility": "public"},  # missing explicit private: False
+    ],
+)
+def test_import_from_github_rejects_private_repo_even_with_github_token(monkeypatch, metadata_payload):
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_token_with_private_access")
+    meta_resp = _FakeStreamResponse(status_code=200, json_data=metadata_payload)
+
+    with patch("app.features.hubfile.github_importer.requests.get", return_value=meta_resp) as mock_get:
+        with pytest.raises(GitHubImportError) as exc_info:
+            ModelImportService().import_from_github(
+                "https://github.com/org/private-repo",
+                dataset_kind="pokehub",
+            )
+
+    assert exc_info.value.code == "repo_inaccessible"
+    assert exc_info.value.status_code == 403
+    # Zipball must never be requested after metadata reveals non-public visibility.
+    assert mock_get.call_count == 1
+    assert mock_get.call_args[0][0] == "https://api.github.com/repos/org/private-repo"
+    assert mock_get.call_args.kwargs["headers"].get("Authorization") == "Bearer ghp_token_with_private_access"
+    assert meta_resp.closed
+
+
+# ---------- Download, redirect, token handling, branch/folder & mixed batch ----------
 
 
 def test_import_from_github_default_branch_and_redirect(tmp_path):
@@ -205,6 +249,7 @@ def test_import_from_github_default_branch_and_redirect(tmp_path):
             "Pokehub-main/README.md": "# Pokehub",
         }
     )
+    meta_resp = _public_repo_resp()
     redirect_resp = _FakeStreamResponse(
         status_code=302,
         headers={"Location": "https://codeload.github.com/PokehubEGC/Pokehub/legacy.zip/refs/heads/main"},
@@ -214,7 +259,8 @@ def test_import_from_github_default_branch_and_redirect(tmp_path):
     )
 
     with patch(
-        "app.features.hubfile.github_importer.requests.get", side_effect=[redirect_resp, download_resp]
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[meta_resp, redirect_resp, download_resp],
     ) as mock_get:
         result = ModelImportService().import_from_github(
             "https://github.com/PokehubEGC/Pokehub",
@@ -223,20 +269,23 @@ def test_import_from_github_default_branch_and_redirect(tmp_path):
             preserve_tree=True,
         )
 
-    assert mock_get.call_count == 2
-    assert mock_get.call_args_list[0][0][0] == "https://api.github.com/repos/PokehubEGC/Pokehub/zipball"
+    assert mock_get.call_count == 3
+    assert mock_get.call_args_list[0][0][0] == "https://api.github.com/repos/PokehubEGC/Pokehub"
+    assert mock_get.call_args_list[1][0][0] == "https://api.github.com/repos/PokehubEGC/Pokehub/zipball"
     assert len(result.imported) == 1
     assert result.imported[0].relative_path == "team1.json"
     assert (tmp_path / "team1.json").is_file()
     assert len(result.rejected) == 0
     assert len(result.skipped) == 1
     assert result.skipped[0].code == "extension_not_selected"
+    assert meta_resp.closed
     assert download_resp.closed
 
 
 def test_import_from_github_sends_token_only_to_api_github_and_strips_on_redirect(monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_secret_test_token")
     zip_bytes = _build_zip_bytes({"Pokehub-main/team1.json": _valid_team_json("Incineroar")})
+    meta_resp = _public_repo_resp()
     redirect_resp = _FakeStreamResponse(
         status_code=302,
         headers={"Location": "https://codeload.github.com/PokehubEGC/Pokehub/legacy.zip/refs/heads/main"},
@@ -244,7 +293,8 @@ def test_import_from_github_sends_token_only_to_api_github_and_strips_on_redirec
     download_resp = _FakeStreamResponse(status_code=200, body=zip_bytes)
 
     with patch(
-        "app.features.hubfile.github_importer.requests.get", side_effect=[redirect_resp, download_resp]
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[meta_resp, redirect_resp, download_resp],
     ) as mock_get:
         result = ModelImportService().import_from_github(
             "https://github.com/PokehubEGC/Pokehub",
@@ -252,9 +302,11 @@ def test_import_from_github_sends_token_only_to_api_github_and_strips_on_redirec
         )
 
     assert len(result.imported) == 1
-    api_headers = mock_get.call_args_list[0].kwargs["headers"]
-    redirect_headers = mock_get.call_args_list[1].kwargs["headers"]
-    assert api_headers.get("Authorization") == "Bearer ghp_secret_test_token"
+    meta_headers = mock_get.call_args_list[0].kwargs["headers"]
+    zipball_headers = mock_get.call_args_list[1].kwargs["headers"]
+    redirect_headers = mock_get.call_args_list[2].kwargs["headers"]
+    assert meta_headers.get("Authorization") == "Bearer ghp_secret_test_token"
+    assert zipball_headers.get("Authorization") == "Bearer ghp_secret_test_token"
     assert "Authorization" not in redirect_headers
 
 
@@ -263,26 +315,46 @@ def test_import_from_github_omits_authorization_when_no_token(monkeypatch):
     zip_bytes = _build_zip_bytes({"Pokehub-main/team1.json": _valid_team_json("Incineroar")})
     download_resp = _FakeStreamResponse(status_code=200, body=zip_bytes)
 
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=download_resp) as mock_get:
+    with patch(
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[_public_repo_resp(), download_resp],
+    ) as mock_get:
         result = ModelImportService().import_from_github(
             "https://github.com/PokehubEGC/Pokehub",
             dataset_kind="pokehub",
         )
 
     assert len(result.imported) == 1
-    api_headers = mock_get.call_args.kwargs["headers"]
-    assert "Authorization" not in api_headers
+    assert "Authorization" not in mock_get.call_args_list[0].kwargs["headers"]
+    assert "Authorization" not in mock_get.call_args_list[1].kwargs["headers"]
 
 
-def test_import_from_github_blocks_unsafe_redirect():
-    evil_redirect = _FakeStreamResponse(status_code=302, headers={"Location": "http://127.0.0.1:8080/internal.zip"})
+@pytest.mark.parametrize(
+    "redirect_location",
+    [
+        "http://127.0.0.1:8080/internal.zip",
+        "https://evil.example.com/archive.zip",
+        "https://user:pass@codeload.github.com/PokehubEGC/Pokehub/legacy.zip/main",
+        "https://user@objects.githubusercontent.com/archive.zip",
+        "https://codeload.github.com:8443/PokehubEGC/Pokehub/legacy.zip/main",
+        "https://codeload.github.com:443/PokehubEGC/Pokehub/legacy.zip/main",
+        "https://objects.githubusercontent.com:8080/archive.zip",
+        "https://codeload.github.com:/PokehubEGC/Pokehub/legacy.zip/main",
+    ],
+)
+def test_import_from_github_blocks_unsafe_redirect(redirect_location):
+    evil_redirect = _FakeStreamResponse(status_code=302, headers={"Location": redirect_location})
 
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=evil_redirect):
+    with patch(
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[_public_repo_resp(), evil_redirect],
+    ):
         with pytest.raises(GitHubImportError) as exc_info:
             ModelImportService().import_from_github("https://github.com/PokehubEGC/Pokehub", dataset_kind="pokehub")
 
     assert exc_info.value.code == "unsafe_redirect"
     assert exc_info.value.status_code == 400
+    assert evil_redirect.closed
 
 
 def test_import_from_github_with_branch_nested_folder_and_mixed_batch(tmp_path):
@@ -298,7 +370,10 @@ def test_import_from_github_with_branch_nested_folder_and_mixed_batch(tmp_path):
     )
     resp = _FakeStreamResponse(status_code=200, body=zip_bytes)
 
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=resp) as mock_get:
+    with patch(
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[_public_repo_resp(), resp],
+    ) as mock_get:
         result = ModelImportService().import_from_github(
             "https://github.com/PokehubEGC/Pokehub",
             dataset_kind="pokehub",
@@ -308,7 +383,7 @@ def test_import_from_github_with_branch_nested_folder_and_mixed_batch(tmp_path):
             preserve_tree=True,
         )
 
-    assert mock_get.call_args[0][0] == "https://api.github.com/repos/PokehubEGC/Pokehub/zipball/dev"
+    assert mock_get.call_args_list[1][0][0] == "https://api.github.com/repos/PokehubEGC/Pokehub/zipball/dev"
     imported_paths = sorted(item.relative_path for item in result.imported)
     assert imported_paths == ["good1.json", "nested/good2.json"]
     assert (tmp_path / "good1.json").is_file()
@@ -330,7 +405,7 @@ def test_import_from_github_with_branch_nested_folder_and_mixed_batch(tmp_path):
     assert as_dict["folder"] == "teams/vgc"
 
 
-# ---------- Controlled error scenarios ----------
+# ---------- Controlled error scenarios & global timeout ----------
 
 
 @pytest.mark.parametrize("status_code", [401, 403])
@@ -352,11 +427,13 @@ def test_import_from_github_repo_not_found():
     assert exc_info.value.status_code == 404
 
 
-def test_import_from_github_branch_not_found_distinguished_via_probe():
+def test_import_from_github_branch_not_found():
     zipball_404 = _FakeStreamResponse(status_code=404, text='{"message": "Not Found"}')
-    repo_probe_200 = _FakeStreamResponse(status_code=200, text='{"id": 1}')
 
-    with patch("app.features.hubfile.github_importer.requests.get", side_effect=[zipball_404, repo_probe_200]):
+    with patch(
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[_public_repo_resp(), zipball_404],
+    ):
         with pytest.raises(GitHubImportError) as exc_info:
             ModelImportService().import_from_github(
                 "https://github.com/org/existing-repo",
@@ -371,7 +448,7 @@ def test_import_from_github_folder_not_found():
     zip_bytes = _build_zip_bytes({"repo-main/other/team1.json": _valid_team_json()})
     resp = _FakeStreamResponse(status_code=200, body=zip_bytes)
 
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=resp):
+    with patch("app.features.hubfile.github_importer.requests.get", side_effect=[_public_repo_resp(), resp]):
         with pytest.raises(GitHubImportError) as exc_info:
             ModelImportService().import_from_github(
                 "https://github.com/org/repo",
@@ -391,7 +468,7 @@ def test_import_from_github_empty_folder():
     )
     resp = _FakeStreamResponse(status_code=200, body=zip_bytes)
 
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=resp):
+    with patch("app.features.hubfile.github_importer.requests.get", side_effect=[_public_repo_resp(), resp]):
         with pytest.raises(GitHubImportError) as exc_info:
             ModelImportService().import_from_github(
                 "https://github.com/org/repo",
@@ -406,7 +483,7 @@ def test_import_from_github_aborts_when_content_length_exceeds_limit():
     limits = GitHubImportLimits(max_download_bytes=1024)
     resp = _FakeStreamResponse(status_code=200, headers={"Content-Length": "4096"}, chunks=[b"x" * 4096])
 
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=resp):
+    with patch("app.features.hubfile.github_importer.requests.get", side_effect=[_public_repo_resp(), resp]):
         with pytest.raises(GitHubImportError) as exc_info:
             ModelImportService().import_from_github(
                 "https://github.com/org/huge-repo",
@@ -423,7 +500,7 @@ def test_import_from_github_aborts_streaming_when_chunks_exceed_limit():
     limits = GitHubImportLimits(max_download_bytes=1024, chunk_size=512)
     resp = _FakeStreamResponse(status_code=200, chunks=[b"a" * 512, b"b" * 512, b"c" * 512, b"d" * 512])
 
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=resp):
+    with patch("app.features.hubfile.github_importer.requests.get", side_effect=[_public_repo_resp(), resp]):
         with pytest.raises(GitHubImportError) as exc_info:
             ModelImportService().import_from_github(
                 "https://github.com/org/stream-huge-repo",
@@ -432,9 +509,65 @@ def test_import_from_github_aborts_streaming_when_chunks_exceed_limit():
             )
     assert exc_info.value.code == "download_size_limit"
     assert exc_info.value.status_code == 413
-    # Stopped on the 3rd chunk (1536 > 1024) without consuming the 4th chunk
     assert resp.chunks_yielded == 3
     assert resp.closed
+
+
+def test_import_from_github_aborts_on_total_timeout_during_streaming(monkeypatch):
+    # Clock calls:
+    # 1) deadline = start(100.0) + total_timeout(5.0) = 105.0
+    # 2) metadata request timeout check -> 101.0 (4s left)
+    # 3) zipball request timeout check -> 102.0 (3s left)
+    # 4) chunk 1 check -> 103.0 (2s left)
+    # 5) chunk 2 check -> 106.0 (exceeded!)
+    ticks = iter([100.0, 101.0, 102.0, 103.0, 106.0])
+    monkeypatch.setattr("app.features.hubfile.github_importer.time.monotonic", lambda: next(ticks))
+
+    limits = GitHubImportLimits(total_timeout=5.0, chunk_size=128)
+    slow_resp = _FakeStreamResponse(status_code=200, chunks=[b"a" * 64, b"b" * 64, b"c" * 64])
+
+    with patch("app.features.hubfile.github_importer.requests.get", side_effect=[_public_repo_resp(), slow_resp]):
+        with pytest.raises(GitHubImportError) as exc_info:
+            ModelImportService().import_from_github(
+                "https://github.com/org/slow-drip-repo",
+                dataset_kind="pokehub",
+                limits=limits,
+            )
+
+    assert exc_info.value.code == "network_timeout"
+    assert exc_info.value.status_code == 504
+    assert slow_resp.chunks_yielded == 2
+    assert slow_resp.closed
+
+
+def test_import_from_github_aborts_on_total_timeout_across_redirects(monkeypatch):
+    # 1) deadline = 10.0 + 3.0 = 13.0
+    # 2) metadata request -> 10.5
+    # 3) zipball hop 1 -> 11.5 (returns 302)
+    # 4) zipball hop 2 -> 14.0 (exceeded!)
+    ticks = iter([10.0, 10.5, 11.5, 14.0])
+    monkeypatch.setattr("app.features.hubfile.github_importer.time.monotonic", lambda: next(ticks))
+
+    limits = GitHubImportLimits(total_timeout=3.0)
+    redirect_resp = _FakeStreamResponse(
+        status_code=302,
+        headers={"Location": "https://codeload.github.com/org/repo/legacy.zip/main"},
+    )
+
+    with patch(
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[_public_repo_resp(), redirect_resp],
+    ):
+        with pytest.raises(GitHubImportError) as exc_info:
+            ModelImportService().import_from_github(
+                "https://github.com/org/slow-redirect-repo",
+                dataset_kind="pokehub",
+                limits=limits,
+            )
+
+    assert exc_info.value.code == "network_timeout"
+    assert exc_info.value.status_code == 504
+    assert redirect_resp.closed
 
 
 @pytest.mark.parametrize(
@@ -473,6 +606,49 @@ def test_import_from_github_timeout_and_connection_errors():
     assert exc_conn.value.status_code == 502
 
 
+# ---------- Staging cleanup on copy failure ----------
+
+
+def test_staging_cleans_up_partial_and_previous_files_on_copy_error(tmp_path, monkeypatch):
+    zip_bytes = _build_zip_bytes(
+        {
+            "repo-main/a.json": _valid_team_json("Incineroar"),
+            "repo-main/b.json": _valid_team_json("Urshifu"),
+        }
+    )
+    dest_dir = tmp_path / "user_temp"
+    dest_dir.mkdir()
+
+    real_copyfileobj = shutil.copyfileobj
+    call_count = 0
+
+    def failing_copyfileobj(src, dst, *args, **kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return real_copyfileobj(src, dst, *args, **kwargs)
+        # Simulate partial write before disk failure on the 2nd file
+        dst.write(b'{"partial": true')
+        dst.flush()
+        raise OSError("Simulated disk full during copy")
+
+    monkeypatch.setattr("app.features.hubfile.import_service.shutil.copyfileobj", failing_copyfileobj)
+
+    with patch(
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[_public_repo_resp(), _FakeStreamResponse(status_code=200, body=zip_bytes)],
+    ):
+        with pytest.raises(OSError, match="Simulated disk full"):
+            ModelImportService().import_from_github(
+                "https://github.com/org/repo",
+                dataset_kind="pokehub",
+                dest_dir=dest_dir,
+            )
+
+    assert call_count == 2
+    assert list(dest_dir.iterdir()) == []
+
+
 # ---------- Security: malicious ZIPs blocked by zip_processor ----------
 
 
@@ -480,7 +656,7 @@ def test_import_from_github_blocks_zip_slip_via_zip_processor(tmp_path):
     malicious_zip = _build_zip_bytes({"repo-main/../../evil.json": _valid_team_json()})
     resp = _FakeStreamResponse(status_code=200, body=malicious_zip)
 
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=resp):
+    with patch("app.features.hubfile.github_importer.requests.get", side_effect=[_public_repo_resp(), resp]):
         with pytest.raises(ZipImportError) as exc_info:
             with import_github_archive(
                 "https://github.com/org/evil-repo",
@@ -494,7 +670,6 @@ def test_import_from_github_blocks_zip_slip_via_zip_processor(tmp_path):
 
 
 def test_import_from_github_blocks_zip_bomb_via_zip_processor():
-    # Highly compressible payload: tiny compressed size, exceeds expanded_bytes limit
     bomb_zip = _build_zip_bytes({"repo-main/bomb.json": b" " * (64 * 1024)})
     assert len(bomb_zip) < 2048
     limits = GitHubImportLimits(
@@ -503,7 +678,7 @@ def test_import_from_github_blocks_zip_bomb_via_zip_processor():
     )
     resp = _FakeStreamResponse(status_code=200, body=bomb_zip)
 
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=resp):
+    with patch("app.features.hubfile.github_importer.requests.get", side_effect=[_public_repo_resp(), resp]):
         with pytest.raises(ZipImportError) as exc_info:
             ModelImportService().import_from_github(
                 "https://github.com/org/bomb-repo",
@@ -516,7 +691,7 @@ def test_import_from_github_blocks_zip_bomb_via_zip_processor():
 
 def test_import_from_github_rejects_corrupt_zip():
     resp = _FakeStreamResponse(status_code=200, body=b"not a valid zip archive")
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=resp):
+    with patch("app.features.hubfile.github_importer.requests.get", side_effect=[_public_repo_resp(), resp]):
         with pytest.raises(ZipImportError) as exc_info:
             ModelImportService().import_from_github("https://github.com/org/corrupt", dataset_kind="pokehub")
     assert exc_info.value.code == "invalid_zip"

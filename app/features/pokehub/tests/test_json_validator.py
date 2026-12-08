@@ -8,7 +8,12 @@ import pytest
 
 from app.features.hubfile.import_service import ModelImportService
 from app.features.hubfile.zip_processor import process_zip
-from app.features.pokehub.validators import JsonValidationResult, validate_json
+from app.features.pokehub.validators import (
+    JsonValidationResult,
+    PokehubValidationError,
+    validate_json,
+    validate_pokehub_json,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -166,6 +171,36 @@ def test_validate_json_rejects_reglamento_exceeding_max_length(tmp_path):
     assert diag.code == "json_schema"
     assert diag.field == "tags.reglamento"
     assert "120" in diag.message
+
+
+@pytest.mark.parametrize("valid_gen", [-2147483648, 0, 9, 2147483647])
+def test_validate_json_and_pokehub_json_accept_int32_generacion_bounds(tmp_path, valid_gen):
+    payload = _valid_team()
+    payload["tags"]["generacion"] = valid_gen
+    path = tmp_path / f"gen_{valid_gen}.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = validate_json(path)
+    assert result.accepted is True
+    assert validate_pokehub_json(payload)["tags"]["generacion"] == valid_gen
+
+
+@pytest.mark.parametrize("overflow_gen", [2147483648, -2147483649, 10**20])
+def test_validate_json_and_pokehub_json_reject_generacion_outside_int32_range(tmp_path, overflow_gen):
+    payload = _valid_team()
+    payload["tags"]["generacion"] = overflow_gen
+    path = tmp_path / "gen_overflow.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = validate_json(path)
+    assert not result.accepted
+    assert len(result.diagnostics) == 1
+    diag = result.diagnostics[0]
+    assert diag.code == "json_schema"
+    assert diag.field == "tags.generacion"
+
+    with pytest.raises(PokehubValidationError, match="tags.generacion"):
+        validate_pokehub_json(payload)
 
 
 def test_validate_json_integrates_with_zip_processor_and_common_import_contract(tmp_path):

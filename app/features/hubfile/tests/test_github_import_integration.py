@@ -70,12 +70,23 @@ def _make_zip(entries: dict[str, bytes | str]) -> bytes:
 
 class _MockGitHubResponse:
     def __init__(
-        self, status_code: int = 200, body: bytes = b"", headers: dict[str, str] | None = None, text: str = ""
+        self,
+        status_code: int = 200,
+        body: bytes = b"",
+        headers: dict[str, str] | None = None,
+        text: str = "",
+        json_data=None,
     ):
         self.status_code = status_code
         self._body = body
         self.headers = headers or {}
         self.text = text
+        self._json_data = json_data
+
+    def json(self):
+        if self._json_data is not None:
+            return self._json_data
+        return json.loads(self.text)
 
     def iter_content(self, chunk_size: int = 65536):
         for i in range(0, len(self._body), chunk_size):
@@ -83,6 +94,10 @@ class _MockGitHubResponse:
 
     def close(self):
         pass
+
+
+def _public_metadata_resp() -> _MockGitHubResponse:
+    return _MockGitHubResponse(200, json_data={"private": False, "visibility": "public"})
 
 
 def test_import_github_route_requires_authentication(test_client):
@@ -105,7 +120,10 @@ def test_import_github_route_pokehub_mixed_batch_and_persistence(test_client, tm
         }
     )
 
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=_MockGitHubResponse(200, archive)):
+    with patch(
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[_public_metadata_resp(), _MockGitHubResponse(200, archive)],
+    ):
         resp = test_client.post(
             "/hubfile/import-github",
             json={
@@ -171,7 +189,10 @@ def test_import_github_route_uvl_and_multiformat_auto(test_client, tmp_path, mon
         }
     )
 
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=_MockGitHubResponse(200, uvl_archive)):
+    with patch(
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[_public_metadata_resp(), _MockGitHubResponse(200, uvl_archive)],
+    ):
         resp = test_client.post(
             "/hubfile/import-github",
             json={
@@ -214,7 +235,10 @@ def test_import_github_route_uvl_and_multiformat_auto(test_client, tmp_path, mon
     assert len(created_fms) == 1
 
     # Verify multiformat "auto" validates both .uvl and .json in the same GitHub archive
-    with patch("app.features.hubfile.github_importer.requests.get", return_value=_MockGitHubResponse(200, uvl_archive)):
+    with patch(
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[_public_metadata_resp(), _MockGitHubResponse(200, uvl_archive)],
+    ):
         auto_result = ModelImportService().import_from_github(
             "https://github.com/org/repo",
             folder="models",
@@ -228,52 +252,103 @@ def test_import_github_route_uvl_and_multiformat_auto(test_client, tmp_path, mon
 
 
 @pytest.mark.parametrize(
-    "payload,mock_response,side_effect,expected_status,expected_code",
+    "raw_body,expected_code",
     [
-        ({"github_url": "http://127.0.0.1/a/b", "dataset_kind": "pokehub"}, None, None, 400, "invalid_host"),
+        (b"[]", "invalid_request"),
+        (b'"texto"', "invalid_request"),
+        (b"123", "invalid_request"),
+        (b"null", "invalid_request"),
+        (b"{malformed json", "invalid_request"),
+        (b"", "invalid_request"),
+    ],
+)
+def test_import_github_route_rejects_non_object_or_malformed_json_body(test_client, raw_body, expected_code):
+    _login(test_client)
+    resp = test_client.post("/hubfile/import-github", data=raw_body, content_type="application/json")
+    assert resp.status_code == 400
+    assert resp.get_json()["code"] == expected_code
+    test_client.get("/logout", follow_redirects=True)
+
+
+@pytest.mark.parametrize(
+    "payload,expected_code",
+    [
+        ({"github_url": 123}, "invalid_url"),
+        ({"github_url": ["https://github.com/org/repo"]}, "invalid_url"),
+        ({"github_url": True}, "invalid_url"),
+        ({"github_url": {}}, "invalid_url"),
+        ({"github_url": None}, "invalid_url"),
+        ({"github_url": "   "}, "invalid_url"),
+        ({"github_url": "https://github.com/org/repo", "branch": 123}, "invalid_request"),
+        ({"github_url": "https://github.com/org/repo", "branch": True}, "invalid_request"),
+        ({"github_url": "https://github.com/org/repo", "branch": ["main"]}, "invalid_request"),
+        ({"github_url": "https://github.com/org/repo", "branch": {}}, "invalid_request"),
+        ({"github_url": "https://github.com/org/repo", "folder": 123}, "invalid_request"),
+        ({"github_url": "https://github.com/org/repo", "folder": False}, "invalid_request"),
+        ({"github_url": "https://github.com/org/repo", "folder": ["models"]}, "invalid_request"),
+        ({"github_url": "https://github.com/org/repo", "folder": {}}, "invalid_request"),
+        ({"github_url": "https://github.com/org/repo", "dataset_kind": 123}, "invalid_request"),
+        ({"github_url": "https://github.com/org/repo", "dataset_kind": True}, "invalid_request"),
+        ({"github_url": "https://github.com/org/repo", "dataset_kind": ["pokehub"]}, "invalid_request"),
+        ({"github_url": "https://github.com/org/repo", "dataset_kind": {}}, "invalid_request"),
+    ],
+)
+def test_import_github_route_rejects_invalid_field_types(test_client, payload, expected_code):
+    _login(test_client)
+    resp = test_client.post("/hubfile/import-github", json=payload)
+    assert resp.status_code == 400
+    assert resp.get_json()["code"] == expected_code
+    test_client.get("/logout", follow_redirects=True)
+
+
+@pytest.mark.parametrize(
+    "payload,mock_side_effect,expected_status,expected_code",
+    [
+        ({"github_url": "http://127.0.0.1/a/b", "dataset_kind": "pokehub"}, None, 400, "invalid_host"),
         (
             {"github_url": "https://github.com/org/priv", "dataset_kind": "pokehub"},
-            _MockGitHubResponse(403, text="Forbidden"),
-            None,
+            [_MockGitHubResponse(403, text="Forbidden")],
+            403,
+            "repo_inaccessible",
+        ),
+        (
+            {"github_url": "https://github.com/org/priv-meta", "dataset_kind": "pokehub"},
+            [_MockGitHubResponse(200, json_data={"private": True, "visibility": "private"})],
             403,
             "repo_inaccessible",
         ),
         (
             {"github_url": "https://github.com/org/nope", "dataset_kind": "pokehub"},
-            _MockGitHubResponse(404, text="Not Found"),
-            None,
+            [_MockGitHubResponse(404, text="Not Found")],
             404,
             "repo_not_found",
         ),
         (
             {"github_url": "https://github.com/org/rate", "dataset_kind": "pokehub"},
-            _MockGitHubResponse(429, text="Rate limit"),
-            None,
+            [_MockGitHubResponse(429, text="Rate limit")],
             429,
             "rate_limit",
         ),
         (
             {"github_url": "https://github.com/org/slow", "dataset_kind": "pokehub"},
-            None,
             requests.exceptions.Timeout("timeout"),
             504,
             "network_timeout",
         ),
         (
             {"github_url": "https://github.com/org/evil", "dataset_kind": "pokehub"},
-            _MockGitHubResponse(200, _make_zip({"repo-main/../../escape.json": _valid_team_bytes()})),
-            None,
+            [
+                _public_metadata_resp(),
+                _MockGitHubResponse(200, _make_zip({"repo-main/../../escape.json": _valid_team_bytes()})),
+            ],
             400,
             "unsafe_path",
         ),
     ],
 )
-def test_import_github_route_error_mapping(
-    test_client, payload, mock_response, side_effect, expected_status, expected_code
-):
+def test_import_github_route_error_mapping(test_client, payload, mock_side_effect, expected_status, expected_code):
     _login(test_client)
-    patch_kwargs = {"side_effect": side_effect} if side_effect is not None else {"return_value": mock_response}
-    with patch("app.features.hubfile.github_importer.requests.get", **patch_kwargs):
+    with patch("app.features.hubfile.github_importer.requests.get", side_effect=mock_side_effect):
         resp = test_client.post("/hubfile/import-github", json=payload)
 
     assert resp.status_code == expected_status

@@ -382,10 +382,9 @@ class UploadIngestService:
                 name = relative.with_stem(relative.stem + suffix).name
                 key = (*key_parts[:-1], unicodedata.normalize("NFC", name).casefold())
             target = parent / name
-            output = target.open("xb")
-            seen.add(identity)
-            files.add(key)
-            with output, source.open("rb") as stream:
+            with target.open("xb") as output, source.open("rb") as stream:
+                seen.add(identity)
+                files.add(key)
                 shutil.copyfileobj(stream, output)
             staged.append(str(target))
 

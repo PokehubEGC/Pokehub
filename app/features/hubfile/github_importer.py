@@ -4,12 +4,13 @@ import ipaddress
 import os
 import re
 import tempfile
+import time
 import zipfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Callable, Iterable, Iterator
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import ParseResult, quote, unquote, urlparse
 
 import requests
 
@@ -69,6 +70,7 @@ class GitHubImportLimits:
     max_download_bytes: int = 20 * MIB
     connect_timeout: float = 10.0
     read_timeout: float = 30.0
+    total_timeout: float = 60.0
     chunk_size: int = 64 * 1024
     zip_limits: ZipLimits = ZipLimits()
 
@@ -79,6 +81,22 @@ def _is_ip_address(host: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+def _validate_no_credentials_or_port(parsed: ParseResult, *, error_code: str, context: str) -> None:
+    """Reject URLs containing embedded credentials or an explicit port."""
+    netloc = parsed.netloc or ""
+    if parsed.username or parsed.password or "@" in netloc:
+        raise GitHubImportError(error_code, f"{context} must not include credentials.", status_code=400)
+
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise GitHubImportError(error_code, f"{context} must not specify a custom port.", status_code=400) from exc
+
+    host_part = netloc.rsplit("]", 1)[-1]
+    if port is not None or ":" in host_part:
+        raise GitHubImportError(error_code, f"{context} must not specify a custom port.", status_code=400)
 
 
 def _validate_branch(branch: str | None) -> str | None:
@@ -122,7 +140,7 @@ def parse_github_url(
 
     Accepts ``https://github.com/<owner>/<repo>`` (with optional ``.git``, trailing slash,
     or ``/tree/<branch>[/<folder>]``). Rejects non-GitHub hosts, IP literals, credentials,
-    custom ports, unsafe schemes, and malformed paths.
+    explicit ports, unsafe schemes, and malformed paths.
     """
     raw = (repo_url or "").strip()
     if not raw:
@@ -137,11 +155,7 @@ def parse_github_url(
             "invalid_url", "Invalid URL scheme. Only https://github.com URLs are allowed.", status_code=400
         )
 
-    if parsed.username or parsed.password:
-        raise GitHubImportError("invalid_url", "GitHub repository URL must not include credentials.", status_code=400)
-
-    if parsed.port is not None:
-        raise GitHubImportError("invalid_url", "GitHub repository URL must not specify a custom port.", status_code=400)
+    _validate_no_credentials_or_port(parsed, error_code="invalid_url", context="GitHub repository URL")
 
     hostname = (parsed.hostname or "").lower()
     if not hostname or _is_ip_address(hostname) or hostname not in GITHUB_ALLOWED_HOSTS:
@@ -194,6 +208,11 @@ def parse_github_url(
     return GitHubRepoRef(owner=owner, repo=repo, branch=resolved_branch, folder=resolved_folder)
 
 
+def build_repo_metadata_url(ref: GitHubRepoRef) -> str:
+    """Build the GitHub API repository metadata URL for ``ref``."""
+    return f"https://api.github.com/repos/{ref.owner}/{ref.repo}"
+
+
 def build_zipball_url(ref: GitHubRepoRef) -> str:
     """Build the GitHub API zipball download URL for ``ref``."""
     base = f"https://api.github.com/repos/{ref.owner}/{ref.repo}/zipball"
@@ -203,7 +222,12 @@ def build_zipball_url(ref: GitHubRepoRef) -> str:
 
 
 def _validate_download_target(url: str) -> None:
+    if not url or any(ch.isspace() or ord(ch) < 32 for ch in url):
+        raise GitHubImportError("unsafe_redirect", "GitHub redirect URL contains invalid characters.", status_code=400)
+
     parsed = urlparse(url)
+    _validate_no_credentials_or_port(parsed, error_code="unsafe_redirect", context="GitHub redirect URL")
+
     host = (parsed.hostname or "").lower()
     if (
         parsed.scheme.lower() != "https"
@@ -246,27 +270,70 @@ def _headers_for_url(url: str) -> dict[str, str]:
     return headers
 
 
-def _probe_repo_exists(ref: GitHubRepoRef, *, timeout: tuple[float, float]) -> int | None:
-    """Check whether the repository itself exists to distinguish missing branch from missing/private repo."""
-    repo_api_url = f"https://api.github.com/repos/{ref.owner}/{ref.repo}"
-    try:
-        probe = requests.get(
-            repo_api_url,
-            headers=_headers_for_url(repo_api_url),
-            timeout=timeout,
-            allow_redirects=False,
+def _remaining_seconds(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise GitHubImportError(
+            "network_timeout",
+            "GitHub download exceeded the maximum allowed total time.",
+            status_code=504,
         )
-        return probe.status_code
-    except requests.exceptions.RequestException:
-        return None
+    return remaining
 
 
-def _raise_for_github_status(
-    response: requests.Response,
-    ref: GitHubRepoRef,
+def _request_timeout(deadline: float, limits: GitHubImportLimits) -> tuple[float, float]:
+    remaining = _remaining_seconds(deadline)
+    return (min(limits.connect_timeout, remaining), min(limits.read_timeout, remaining))
+
+
+def _request_with_safe_redirects(
+    url: str,
     *,
-    timeout: tuple[float, float],
-) -> None:
+    limits: GitHubImportLimits,
+    deadline: float,
+    stream: bool,
+) -> requests.Response:
+    """Issue a GET request following up to ``MAX_REDIRECTS`` validated HTTPS GitHub redirects."""
+    current_url = url
+    response: requests.Response | None = None
+
+    try:
+        for _ in range(MAX_REDIRECTS + 1):
+            _validate_download_target(current_url)
+            timeout = _request_timeout(deadline, limits)
+            response = requests.get(
+                current_url,
+                headers=_headers_for_url(current_url),
+                timeout=timeout,
+                stream=stream,
+                allow_redirects=False,
+            )
+            if response.status_code in {301, 302, 303, 307, 308}:
+                location = response.headers.get("Location")
+                response.close()
+                if not location:
+                    raise GitHubImportError("network_error", "GitHub returned an empty redirect.", status_code=502)
+                current_url = location
+                continue
+            return response
+        raise GitHubImportError("network_error", "Too many redirects while downloading from GitHub.", status_code=502)
+    except GitHubImportError:
+        raise
+    except requests.exceptions.Timeout as exc:
+        raise GitHubImportError(
+            "network_timeout",
+            "Connection to GitHub timed out while downloading the repository archive.",
+            status_code=504,
+        ) from exc
+    except requests.exceptions.RequestException as exc:
+        raise GitHubImportError(
+            "network_error",
+            "Could not connect to GitHub to download the repository archive.",
+            status_code=502,
+        ) from exc
+
+
+def _raise_for_common_github_status(response: requests.Response, ref: GitHubRepoRef) -> None:
     status = response.status_code
     if status == 200:
         return
@@ -285,42 +352,83 @@ def _raise_for_github_status(
             status_code=403,
         )
 
-    if status == 404:
-        if ref.branch:
-            try:
-                body_lower = (response.text or "").lower()
-            except Exception:
-                body_lower = ""
-            if any(token in body_lower for token in ("branch", "ref", "commit")):
-                raise GitHubImportError(
-                    "branch_not_found",
-                    f"Branch '{ref.branch}' was not found in repository '{ref.full_name}'.",
-                    status_code=404,
-                )
-            probe_status = _probe_repo_exists(ref, timeout=timeout)
-            if probe_status == 200:
-                raise GitHubImportError(
-                    "branch_not_found",
-                    f"Branch '{ref.branch}' was not found in repository '{ref.full_name}'.",
-                    status_code=404,
-                )
-            if probe_status in {401, 403}:
-                raise GitHubImportError(
-                    "repo_inaccessible",
-                    f"Repository '{ref.full_name}' is private or inaccessible.",
-                    status_code=403,
-                )
-        raise GitHubImportError(
-            "repo_not_found",
-            f"Repository '{ref.full_name}' was not found or is private.",
-            status_code=404,
-        )
-
     if status >= 500:
         raise GitHubImportError(
             "github_unavailable",
             f"GitHub returned a server error (HTTP {status}).",
             status_code=502,
+        )
+
+
+def _verify_public_repository(ref: GitHubRepoRef, *, limits: GitHubImportLimits, deadline: float) -> None:
+    """Confirm via GitHub API metadata that ``ref`` exists and is explicitly public."""
+    response = _request_with_safe_redirects(
+        build_repo_metadata_url(ref),
+        limits=limits,
+        deadline=deadline,
+        stream=False,
+    )
+    try:
+        if response.status_code == 404:
+            raise GitHubImportError(
+                "repo_not_found",
+                f"Repository '{ref.full_name}' was not found or is private.",
+                status_code=404,
+            )
+        _raise_for_common_github_status(response, ref)
+        if response.status_code != 200:
+            raise GitHubImportError(
+                "github_http_error",
+                f"Unexpected response from GitHub (HTTP {response.status_code}).",
+                status_code=502,
+            )
+
+        try:
+            metadata = response.json()
+        except Exception as exc:
+            raise GitHubImportError(
+                "github_http_error",
+                "GitHub returned invalid repository metadata.",
+                status_code=502,
+            ) from exc
+
+        if not isinstance(metadata, dict):
+            raise GitHubImportError(
+                "github_http_error",
+                "GitHub returned invalid repository metadata.",
+                status_code=502,
+            )
+
+        is_private = metadata.get("private")
+        visibility = metadata.get("visibility")
+        if is_private is not False or (visibility is not None and str(visibility).lower() != "public"):
+            raise GitHubImportError(
+                "repo_inaccessible",
+                f"Repository '{ref.full_name}' is private. Only public repositories can be imported.",
+                status_code=403,
+            )
+    finally:
+        response.close()
+
+
+def _raise_for_zipball_status(response: requests.Response, ref: GitHubRepoRef) -> None:
+    status = response.status_code
+    if status == 200:
+        return
+
+    _raise_for_common_github_status(response, ref)
+
+    if status == 404:
+        if ref.branch:
+            raise GitHubImportError(
+                "branch_not_found",
+                f"Branch '{ref.branch}' was not found in repository '{ref.full_name}'.",
+                status_code=404,
+            )
+        raise GitHubImportError(
+            "repo_not_found",
+            f"Repository '{ref.full_name}' archive was not found.",
+            status_code=404,
         )
 
     raise GitHubImportError(
@@ -342,53 +450,19 @@ def download_github_zip(
     *,
     limits: GitHubImportLimits = GitHubImportLimits(),
 ) -> int:
-    """Stream a GitHub repository ZIP archive into ``destination`` enforcing size and timeout limits."""
-    url = build_zipball_url(ref)
-    timeout = (limits.connect_timeout, limits.read_timeout)
+    """Verify repository visibility and stream its ZIP archive into ``destination``."""
+    deadline = time.monotonic() + limits.total_timeout
 
-    current_url = url
-    response: requests.Response | None = None
+    _verify_public_repository(ref, limits=limits, deadline=deadline)
 
+    response = _request_with_safe_redirects(
+        build_zipball_url(ref),
+        limits=limits,
+        deadline=deadline,
+        stream=True,
+    )
     try:
-        for _ in range(MAX_REDIRECTS + 1):
-            _validate_download_target(current_url)
-            response = requests.get(
-                current_url,
-                headers=_headers_for_url(current_url),
-                timeout=timeout,
-                stream=True,
-                allow_redirects=False,
-            )
-            if response.status_code in {301, 302, 303, 307, 308}:
-                location = response.headers.get("Location")
-                response.close()
-                if not location:
-                    raise GitHubImportError("network_error", "GitHub returned an empty redirect.", status_code=502)
-                current_url = location
-                continue
-            break
-        else:
-            raise GitHubImportError(
-                "network_error", "Too many redirects while downloading from GitHub.", status_code=502
-            )
-    except GitHubImportError:
-        raise
-    except requests.exceptions.Timeout as exc:
-        raise GitHubImportError(
-            "network_timeout",
-            "Connection to GitHub timed out while downloading the repository archive.",
-            status_code=504,
-        ) from exc
-    except requests.exceptions.RequestException as exc:
-        raise GitHubImportError(
-            "network_error",
-            "Could not connect to GitHub to download the repository archive.",
-            status_code=502,
-        ) from exc
-
-    assert response is not None
-    try:
-        _raise_for_github_status(response, ref, timeout=timeout)
+        _raise_for_zipball_status(response, ref)
 
         content_length = response.headers.get("Content-Length")
         if content_length is not None:
@@ -409,6 +483,7 @@ def download_github_zip(
         downloaded = 0
         try:
             for chunk in response.iter_content(chunk_size=limits.chunk_size):
+                _remaining_seconds(deadline)
                 if not chunk:
                     continue
                 downloaded += len(chunk)

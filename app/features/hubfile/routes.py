@@ -439,16 +439,31 @@ def list_github_files():
 @login_required
 def import_from_github():
     """Import model files from a public GitHub repository archive via the secure ZIP pipeline."""
-    data = request.get_json(silent=True) or {}
-    repo_url = (data.get("github_url") or data.get("repo_url") or "").strip()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"code": "invalid_request", "message": "Request body must be a JSON object."}), 400
+
+    raw_url = data.get("github_url") if "github_url" in data else data.get("repo_url")
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return jsonify({"code": "invalid_url", "message": "Field 'github_url' must be a non-empty string."}), 400
+    repo_url = raw_url.strip()
+
     branch = data.get("branch")
-    folder = data.get("folder") or data.get("folder_path")
-    dataset_kind = data.get("dataset_kind") or "uvl"
+    if branch is not None and not isinstance(branch, str):
+        return jsonify({"code": "invalid_request", "message": "Field 'branch' must be a string."}), 400
+
+    folder = data.get("folder") if "folder" in data else data.get("folder_path")
+    if folder is not None and not isinstance(folder, str):
+        return jsonify({"code": "invalid_request", "message": "Field 'folder' must be a string."}), 400
+
+    dataset_kind = data.get("dataset_kind")
+    if dataset_kind is not None and not isinstance(dataset_kind, str):
+        return jsonify({"code": "invalid_request", "message": "Field 'dataset_kind' must be a string."}), 400
 
     try:
         result = model_import_service.import_from_github(
             repo_url,
-            dataset_kind=dataset_kind,
+            dataset_kind=dataset_kind or "uvl",
             branch=branch,
             folder=folder,
             dest_dir=current_user.temp_folder(),

@@ -206,8 +206,8 @@ def _stage_processed_zip(
                     target = dest_root / stored_filename
 
                 with candidate.local_path.open("rb") as src, target.open("xb") as dst:
+                    created_paths.append(target)
                     shutil.copyfileobj(src, dst)
-                created_paths.append(target)
                 staged_path = str(target)
 
             imported_items.append(

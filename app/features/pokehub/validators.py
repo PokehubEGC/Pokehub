@@ -59,6 +59,8 @@ REQUIRED_POKEMON_STR_FIELDS = ("nombre", "tipo1", "naturaleza", "habilidad", "te
 OPTIONAL_POKEMON_STR_FIELDS = ("mote", "tipo2", "objeto")
 REQUIRED_POKEMON_STAT_FIELDS = ("nivel", "vida", "ataque", "ataque_esp", "defensa", "defensa_esp", "velocidad")
 MAX_TAG_TEXT_LENGTH = 120
+SQL_INT32_MIN = -(2**31)
+SQL_INT32_MAX = (2**31) - 1
 
 
 def _schema_error(message: str, field: str | None = None) -> JsonDiagnostic:
@@ -103,6 +105,13 @@ def _collect_schema_diagnostics(payload: Any) -> list[JsonDiagnostic]:
                 if not is_strict_int(tags["generacion"]):
                     diagnostics.append(
                         _schema_error("Field 'tags.generacion' must be an integer or null.", field="tags.generacion")
+                    )
+                elif not (SQL_INT32_MIN <= tags["generacion"] <= SQL_INT32_MAX):
+                    diagnostics.append(
+                        _schema_error(
+                            f"Field 'tags.generacion' must be between {SQL_INT32_MIN} and {SQL_INT32_MAX}.",
+                            field="tags.generacion",
+                        )
                     )
 
             if "monotype" in tags and not is_strict_bool(tags.get("monotype")):
