@@ -348,7 +348,10 @@ def new_dataset_version(dataset_id):
             dataset, request.files.get("file"), current_user, zenodo_service=zenodo_service
         )
         indexing_service = IndexingService(index_dataset, index_hubfile, logger)
-        indexing_service.index_dataset_and_hubfiles(new_dataset, new_dataset.feature_models)
+        domain_items = (
+            new_dataset.domain_items() if hasattr(new_dataset, "domain_items") else new_dataset.feature_models
+        )
+        indexing_service.index_dataset_and_hubfiles(new_dataset, domain_items)
     except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
         return jsonify({"message": str(exc)}), 400
     except Exception as exc:  # noqa: BLE001 - surface Zenodo/versioning failures to the client
@@ -762,7 +765,11 @@ def subdomain_index(doi):
         return resp
 
     # HTML fallback (default for browsers and crawlers)
-    hubfiles = [file for fm in dataset.feature_models for file in fm.hubfiles]
+    hubfiles = (
+        dataset.files()
+        if isinstance(dataset, DataSet) and hasattr(dataset, "files")
+        else [file for fm in dataset.feature_models for file in fm.hubfiles]
+    )
     selected_file = hubfiles[0] if hubfiles else None
 
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
@@ -816,12 +823,14 @@ def doi_file_raw(doi, filename):
     dataset = ds_meta_data.dataset
 
     selected_file = None
-    for fm in dataset.feature_models:
-        for hf in fm.hubfiles:
-            if filename in (hf.relative_path, hf.name):
-                selected_file = hf
-                break
-        if selected_file:
+    all_files = (
+        dataset.files()
+        if isinstance(dataset, DataSet) and hasattr(dataset, "files")
+        else [hf for fm in dataset.feature_models for hf in fm.hubfiles]
+    )
+    for hf in all_files:
+        if filename in (hf.relative_path, hf.name):
+            selected_file = hf
             break
 
     if not selected_file:
@@ -848,7 +857,11 @@ def get_unsynchronized_dataset(dataset_id):
     if not dataset:
         abort(404)
 
-    hubfiles = [file for fm in dataset.feature_models for file in fm.hubfiles]
+    hubfiles = (
+        dataset.files()
+        if isinstance(dataset, DataSet) and hasattr(dataset, "files")
+        else [file for fm in dataset.feature_models for file in fm.hubfiles]
+    )
     selected_file = hubfiles[0] if hubfiles else None
 
     return render_template(
@@ -903,7 +916,8 @@ def sync_dataset(dataset_id):
     indexing_service = IndexingService(index_dataset, index_hubfile, logger)
     try:
         dataset = dataset_service.get_by_id(dataset.id)
-        indexing_service.index_dataset_and_hubfiles(dataset, dataset.feature_models)
+        domain_items = dataset.domain_items() if hasattr(dataset, "domain_items") else dataset.feature_models
+        indexing_service.index_dataset_and_hubfiles(dataset, domain_items)
     except Exception as exc:
         logger.warning(f"[SYNC] Dataset {dataset.id} uploaded, but indexing failed: {exc}")
 

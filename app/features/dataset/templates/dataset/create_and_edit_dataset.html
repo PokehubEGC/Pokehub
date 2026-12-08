@@ -102,7 +102,7 @@
                         <!--end::Icon-->
                         <!--begin::Label-->
                         <div class="stepper-label">
-                            <h3 class="stepper-title">Upload UVL files</h3>
+                            <h3 class="stepper-title">{{ upload_step_title | default('Upload UVL files', true) }}</h3>
                             <div id="step_2_summary" class="stepper-desc fw-semibold"></div>
                         </div>
                         <!--end::Label-->
@@ -187,7 +187,7 @@
         <!--begin::Form-->
         <div class="card-body py-20 w-100 mw-xl-700px px-9" novalidate="novalidate" id="dataset_form_container">
 
-            {# ── STEP 1 — Dataset type ── #}
+            {# â”€â”€ STEP 1 â€” Dataset type â”€â”€ #}
             <div class="current" data-kt-stepper-element="content">
                 <!--begin::Wrapper-->
                 <div class="w-100">
@@ -237,30 +237,31 @@
                 </div>
             </div>
 
-            {# ── STEP 2 — Upload UVL ── #}
+            {# â”€â”€ STEP 2 â€” Upload files â”€â”€ #}
             <div data-kt-stepper-element="content" {% if is_edit %}style="display:none"{% endif %}>
                 <div class="w-100">
                     <!--begin::Heading-->
                     <div class="pb-10 pb-lg-15">
                         <!--begin::Title-->
-                        <h2 class="fw-bold text-gray-900">Upload UVL files</h2>
+                        <h2 class="fw-bold text-gray-900">{{ upload_step_title | default('Upload UVL files', true) }}</h2>
                     </div>
 
                     <div class="mb-0 fv-row">
 
                         <form class="form" action="#" method="post">
+                            <input type="hidden" name="dataset_kind" value="{{ dataset_kind | default('uvl', true) }}" />
                             <!--begin::Dropzone-->
-                            <div class="dropzone dropzone-queue uvl-dropzone-area mb-3" id="uvl_dropzone">
+                            <div class="dropzone dropzone-queue uvl-dropzone-area mb-3" id="uvl_dropzone" data-accepted-files="{{ accepted_files | default('.uvl,.json,.zip', true) }}" data-dataset-kind="{{ dataset_kind | default('uvl', true) }}" data-file-label="{{ upload_file_label | default('UVL file', true) }}" data-file-ext="{{ upload_file_ext | default('.uvl', true) }}">
                                 <!--begin::Visual Drop Area-->
                                 <div class="text-center">
                                     <div class="uvl-dropzone-icon mb-3">
                                         <i class="bi bi-cloud-arrow-up fs-1"></i>
                                     </div>
                                     <div class="fw-semibold text-gray-900 fs-5 mb-1">
-                                        Drag &amp; drop your UVL files or ZIP archives here
+                                        Drag &amp; drop your files or ZIP archives here
                                     </div>
                                     <span class="text-muted small d-block mb-4">
-                                        Attach <strong>.uvl</strong> files, or a <strong>.zip</strong> containing folders &mdash; the folder structure inside the zip is kept in your dataset.
+                                        {{ upload_step_hint | default('Attach .uvl or .json files, or a .zip containing folders â€” the folder structure inside the zip is kept in your dataset.', true) }}
                                     </span>
 
                                     <!--begin::Controls-->
@@ -308,7 +309,7 @@
                                 <div class="col-md-6">
                                     <label class="form-label required">Path (file or folder)</label>
                                     <input type="text" id="github_path" class="form-control" 
-                                        placeholder="models/feature.uvl or models/" />
+                                        placeholder="{{ github_path_placeholder | default('models/feature.uvl or models/', true) }}" />
                                 </div>
                             </div>
                             
@@ -328,7 +329,7 @@
                 </div>
             </div>
 
-            {# ── STEP 3 — Dataset info ── #}
+            {# â”€â”€ STEP 3 â€” Dataset info â”€â”€ #}
             <div data-kt-stepper-element="content">
                 <!--begin::Wrapper-->
                 <div class="w-100">
@@ -376,7 +377,7 @@
                 <!--end::Wrapper-->
             </div>
 
-            {# ── STEP 4 — Authors ── #}
+            {# â”€â”€ STEP 4 â€” Authors â”€â”€ #}
             <div data-kt-stepper-element="content">
                 <!--begin::Wrapper-->
                 <div class="w-100">
@@ -395,7 +396,7 @@
                 <!--end::Wrapper-->
             </div>
 
-            {# ── STEP 5 — Summary / Save ── #}
+            {# â”€â”€ STEP 5 â€” Summary / Save â”€â”€ #}
             <div data-kt-stepper-element="content">
                 <!--begin::Wrapper-->
                 <div class="w-100">
@@ -404,23 +405,23 @@
                     </div>
                     <div id="summary"></div>
 
-                    {# ── UVL file management (edit mode, drafts only) ── #}
+                    {# â”€â”€ File management (edit mode, drafts only) â”€â”€ #}
+                    {% set _allowed_ext = dataset.allowed_extension() if dataset and dataset.allowed_extension is defined else '.uvl' %}
+                    {% set _file_label = dataset.file_type_label() if dataset and dataset.file_type_label is defined else 'UVL file' %}
                     {% if is_edit and dataset and not dataset.ds_meta_data.dataset_doi %}
                     <div class="separator my-8"></div>
                     <div class="w-100" id="uvl-files-manager">
-                        <h3 class="fw-bold text-gray-900 mb-2">UVL files</h3>
-                        <p class="text-muted fs-7 mb-4">Replace a UVL with a different file. The draft is updated in place.</p>
-                        {% for fm in dataset.feature_models %}
-                            {% for hf in fm.hubfiles %}
+                        <h3 class="fw-bold text-gray-900 mb-2">{{ _file_label }}s</h3>
+                        <p class="text-muted fs-7 mb-4">Replace a file with a different {{ _allowed_ext }} file. The draft is updated in place.</p>
+                        {% for hf in dataset.files() %}
                             <div class="d-flex align-items-center justify-content-between border border-gray-300 rounded p-3 mb-2">
                                 <span class="fw-semibold text-gray-800"><i class="ki-duotone ki-file fs-2 me-2"></i>{{ hf.name }}</span>
                                 <label class="btn btn-sm btn-light-primary mb-0">
                                     Replace
-                                    <input type="file" accept=".uvl" class="d-none js-replace-uvl"
+                                    <input type="file" accept="{{ _allowed_ext }}" class="d-none js-replace-uvl"
                                            data-dataset-id="{{ dataset.id }}" data-hubfile-id="{{ hf.id }}" />
                                 </label>
                             </div>
-                            {% endfor %}
                         {% endfor %}
                         <div id="uvl-replace-msg" class="mt-3 fs-7"></div>
                     </div>
@@ -434,14 +435,14 @@
                                 var msg = document.getElementById('uvl-replace-msg');
                                 var fd = new FormData();
                                 fd.append('file', file);
-                                msg.innerHTML = '<span class="text-muted">Replacing with ' + file.name + '…</span>';
+                                msg.innerHTML = '<span class="text-muted">Replacing with ' + file.name + 'â€¦</span>';
                                 fetch('/dataset/' + did + '/hubfile/' + hid + '/replace', {
                                     method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' }
                                 })
                                     .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
                                     .then(function (res) {
                                         if (res.ok) {
-                                            msg.innerHTML = '<span class="text-success">✓ ' + res.j.message + '. Reloading…</span>';
+                                            msg.innerHTML = '<span class="text-success">âœ“ ' + res.j.message + '. Reloadingâ€¦</span>';
                                             setTimeout(function () { location.reload(); }, 900);
                                         } else {
                                             msg.innerHTML = '<span class="text-danger">' + (res.j.message || 'Replace failed') + '</span>';
@@ -457,11 +458,11 @@
                         <h3 class="fw-bold text-gray-900 mb-2">New version</h3>
                         <p class="text-muted fs-7 mb-4">
                             Published (DOI {{ dataset.ds_meta_data.dataset_doi }}, version {{ dataset.dataset_version }}).
-                            Uploading a new UVL publishes a new version on Zenodo with its own DOI, linked to this one.
+                            Uploading a new {{ _allowed_ext }} file publishes a new version on Zenodo with its own DOI, linked to this one.
                         </p>
                         <label class="btn btn-sm btn-light-primary mb-0">
-                            Upload new version (.uvl)
-                            <input type="file" accept=".uvl" class="d-none" id="js-new-version"
+                            Upload new version ({{ _allowed_ext }})
+                            <input type="file" accept="{{ _allowed_ext }}" class="d-none" id="js-new-version"
                                    data-dataset-id="{{ dataset.id }}" />
                         </label>
                         <div id="uvl-version-msg" class="mt-3 fs-7"></div>
@@ -477,14 +478,14 @@
                                 var msg = document.getElementById('uvl-version-msg');
                                 var fd = new FormData();
                                 fd.append('file', file);
-                                msg.innerHTML = '<span class="text-muted">Publishing a new version on Zenodo… this can take a moment.</span>';
+                                msg.innerHTML = '<span class="text-muted">Publishing a new version on Zenodoâ€¦ this can take a moment.</span>';
                                 fetch('/dataset/' + did + '/new-version', {
                                     method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' }
                                 })
                                     .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
                                     .then(function (res) {
                                         if (res.ok) {
-                                            msg.innerHTML = '<span class="text-success">✓ Version ' + res.j.version + ' published (DOI ' + res.j.doi + '). Opening it…</span>';
+                                            msg.innerHTML = '<span class="text-success">âœ“ Version ' + res.j.version + ' published (DOI ' + res.j.doi + '). Opening itâ€¦</span>';
                                             setTimeout(function () { window.location.href = '/dataset/edit/' + res.j.dataset_id; }, 1300);
                                         } else {
                                             msg.innerHTML = '<span class="text-danger">' + (res.j.message || 'Failed to publish new version') + '</span>';

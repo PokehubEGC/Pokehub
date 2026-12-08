@@ -10,10 +10,12 @@ document.addEventListener("DOMContentLoaded", function () {
     const previewTemplate = previewNode.parentNode.innerHTML;
     previewNode.parentNode.removeChild(previewNode);
 
+    // Crear Dropzone
+    const acceptedFilesAttr = zoneEl.dataset.acceptedFiles || ".uvl,.json,.zip";
     window.myDropzone = new Dropzone(id, {
         url: "/hubfile/upload",
         autoProcessQueue: true,
-        acceptedFiles: ".uvl,.zip",
+        acceptedFiles: acceptedFilesAttr,
         parallelUploads: 20,
         previewTemplate: previewTemplate,
         previewsContainer: id + " .dropzone-items",
@@ -28,9 +30,12 @@ document.addEventListener("DOMContentLoaded", function () {
                 return;
             }
 
-            const uvlFiles = this.files.filter(f => f.name?.toLowerCase().endsWith(".uvl"));
-            if (uvlFiles.length > 20) {
-                done("You tried to upload more than 20 .uvl files. Please use a ZIP instead.");
+            const modelFiles = this.files.filter(f => {
+                const lower = f.name?.toLowerCase() || "";
+                return lower.endsWith(".uvl") || lower.endsWith(".json");
+            });
+            if (modelFiles.length > 20) {
+                done("You tried to upload more than 20 files. Please use a ZIP instead.");
             } else {
                 done();
             }
@@ -173,16 +178,18 @@ document.addEventListener("DOMContentLoaded", function () {
         paginationContainer.appendChild(nextButton);
     }
 
+    const fileLabel = zoneEl.dataset.fileLabel || "UVL file";
+
     function updateStep2Summary() {
         const step2SummaryDiv = document.getElementById("step_2_summary");
         const fileCount = myDropzone.files.length;
         if (fileCount > 0) {
             step2SummaryDiv.innerHTML = `
                 <span class="badge badge-circle badge-outline badge-primary">${fileCount}</span>
-                UVL file${fileCount > 1 ? "s" : ""} uploaded
+                ${fileLabel}${fileCount > 1 ? "s" : ""} uploaded
             `;
         } else {
-            step2SummaryDiv.innerHTML = "No UVL files uploaded yet";
+            step2SummaryDiv.innerHTML = `No ${fileLabel}s uploaded yet`;
         }
     }
 
@@ -258,6 +265,30 @@ document.addEventListener("DOMContentLoaded", function () {
                     const persistentError = document.createElement("div");
                     persistentError.classList.add("alert", "alert-danger", "mt-2", "p-2");
                     persistentError.innerHTML = `<strong>Error:</strong> Syntax error: ${error.message}`;
+                    file.previewElement.querySelector(".dropzone-file").appendChild(persistentError);
+                    file.previewElement.classList.add("dropzone-invalid");
+                }
+            };
+            reader.readAsText(file);
+        } else if (ext === "json") {
+            const reader = new FileReader();
+            reader.onload = event => {
+                try {
+                    const parsed = JSON.parse(event.target.result);
+                    if (!parsed || typeof parsed !== "object" || !parsed.tags || !Array.isArray(parsed.equipo) || parsed.equipo.length < 1) {
+                        throw new Error("Pokéhub JSON must contain 'tags' and a non-empty 'equipo' array.");
+                    }
+
+                    const ok = document.createElement("div");
+                    ok.classList.add("dropzone-file-success");
+                    ok.innerHTML = `<span class="badge bg-success">Valid Pokéhub JSON</span>`;
+                    file.previewElement.querySelector(".dropzone-file").appendChild(ok);
+
+                    updateStep2Summary();
+                } catch (error) {
+                    const persistentError = document.createElement("div");
+                    persistentError.classList.add("alert", "alert-danger", "mt-2", "p-2");
+                    persistentError.innerHTML = `<strong>Error:</strong> Invalid JSON: ${error.message}`;
                     file.previewElement.querySelector(".dropzone-file").appendChild(persistentError);
                     file.previewElement.classList.add("dropzone-invalid");
                 }

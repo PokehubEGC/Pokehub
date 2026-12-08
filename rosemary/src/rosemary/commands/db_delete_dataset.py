@@ -18,10 +18,12 @@ from app.features.elasticsearch.services import ElasticsearchService
 from app.features.hubfile.models import Hubfile, HubfileDownloadRecord, HubfileViewRecord
 
 
-def delete_dataset_uploads(dataset, uploads_root="uploads"):
+def delete_dataset_uploads(dataset, uploads_root=None):
     """
     Deletes uploads/user_<user_id>/dataset_<dataset_id>/ recursively.
     """
+    if uploads_root is None:
+        uploads_root = os.path.join(os.getenv("WORKING_DIR", ""), "uploads")
     dataset_dir = os.path.join(
         uploads_root,
         f"user_{dataset.user_id}",
@@ -54,6 +56,7 @@ def delete_dataset(doi, yes):
         ds_meta_data = dataset.ds_meta_data
 
         uploads_dir = os.path.join(
+            os.getenv("WORKING_DIR", ""),
             "uploads",
             f"user_{dataset.user_id}",
             f"dataset_{dataset.id}",

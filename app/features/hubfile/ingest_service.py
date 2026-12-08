@@ -7,13 +7,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.features.flamapy.uvl_validator import validate_uvl
+from app.features.pokehub.validators import validate_json
 from app.features.hubfile.zip_processor import ZipBudget, process_zip
 
 UUID_PREFIX_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_")
 
 DEFAULT_VALIDATORS = {
     ".uvl": validate_uvl,
-    # TODO: Cuando Lorenzo integre la rama JSON, solo habrá que registrar ".json": validate_json aquí.
+    ".json": validate_json
 }
 
 
@@ -80,7 +81,7 @@ class CommonIngestService:
             }
             for d in diagnostics
         ]
-        reason = " ".join(item["message"] for item in serialized) or "Error de validación."
+        reason = " ".join(item["message"] for item in serialized) or "Error de validaciÃ³n."
         return reason, serialized
 
     def ingest_from_temp_folder(self, temp_root: str) -> IngestResult:

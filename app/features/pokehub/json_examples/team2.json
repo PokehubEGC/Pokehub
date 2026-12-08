@@ -1,0 +1,60 @@
+{
+  "tags": {
+    "reglamento": "Smogon OU",
+    "generacion": 9,
+    "monotype": false,
+    "modalidad": "Individuales"
+  },
+  "equipo": [
+    {
+      "nombre": "Garchomp",
+      "mote": "Chompy",
+      "tipo1": "Dragón",
+      "tipo2": "Tierra",
+      "genero": false,
+      "naturaleza": "Alegre",
+      "habilidad": "Piel Tosca",
+      "nivel": 100,
+      "movimientos": [
+        "Terremoto",
+        "Danza Espada",
+        "Enfado",
+        "Trampa Rocas"
+      ],
+      "objeto": "Casco Dentado",
+      "tera-type": "Acero",
+      "shiny": false,
+      "vida": 357,
+      "ataque": 359,
+      "ataque_esp": 176,
+      "defensa": 226,
+      "defensa_esp": 207,
+      "velocidad": 333
+    },
+    {
+      "nombre": "Corviknight",
+      "mote": "Caballero",
+      "tipo1": "Volador",
+      "tipo2": "Acero",
+      "genero": true,
+      "naturaleza": "Agitada",
+      "habilidad": "Coraza Reflejo",
+      "nivel": 100,
+      "movimientos": [
+        "Pájaro Osado",
+        "Respiro",
+        "Despejar",
+        "Ida y Vuelta"
+      ],
+      "objeto": "Restos",
+      "tera-type": "Agua",
+      "shiny": true,
+      "vida": 400,
+      "ataque": 210,
+      "ataque_esp": 127,
+      "defensa": 339,
+      "defensa_esp": 206,
+      "velocidad": 170
+    }
+  ]
+}

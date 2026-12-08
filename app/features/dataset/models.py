@@ -127,6 +127,7 @@ class DataSet(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     ds_meta_data_id = db.Column(db.Integer, db.ForeignKey("ds_meta_data.id"), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(pytz.utc))
+    dataset_kind = db.Column(db.String(32), nullable=False, default="uvl", server_default="uvl")
 
     ds_meta_data = db.relationship("DSMetaData", backref=db.backref("dataset", uselist=False))
 
@@ -139,6 +140,12 @@ class DataSet(db.Model):
 
     feature_model_count = db.Column(db.Integer, nullable=False, default=0)
 
+    __mapper_args__ = {
+        "polymorphic_on": dataset_kind,
+        "polymorphic_identity": "uvl",
+        "with_polymorphic": "*",
+    }
+
     # Versioning / lineage: replacing a UVL on a published dataset creates a new
     # dataset (a new version) that points at the one it was derived from via
     # dataset_origin_id, so the history stays navigable (mirrors Zenodo's
@@ -150,6 +157,59 @@ class DataSet(db.Model):
         remote_side=[id],
         backref=db.backref("dataset_versions", lazy=True),
     )
+
+    def storage_subdirectory(self) -> str:
+        """Name of the format subfolder under the dataset's storage directory."""
+        return "uvl"
+
+    def allowed_extension(self) -> str:
+        """Primary file extension accepted by this dataset kind."""
+        return ".uvl"
+
+    def available_download_formats(self) -> tuple[str, ...]:
+        """Export/download format subdirectories supported by this dataset kind."""
+        return ("uvl", "glencoe", "dimacs", "splot")
+
+    def download_format_choices(self) -> list[tuple[str, str]]:
+        """(code, label) pairs rendered in the dataset download menus."""
+        return [("uvl", "UVL"), ("glencoe", "Glencoe"), ("dimacs", "DIMACS"), ("splot", "SPLOT")]
+
+    def file_type_label(self) -> str:
+        """Human-readable label for a file belonging to this dataset kind."""
+        return "UVL file"
+
+    def item_label(self, count: int | None = None) -> str:
+        """Singular/plural noun for the primary items in this dataset."""
+        n = self.get_files_count() if count is None else count
+        return "model" if n == 1 else "models"
+
+    def detail_panel_template(self) -> str:
+        """Jinja template partial rendered in the right workbench column."""
+        return "dataset/_uvl_workbench.html"
+
+    def domain_items(self) -> list:
+        """Domain model objects attached to this dataset (e.g. FeatureModel)."""
+        return list(self.feature_models)
+
+    def validate_replacement_file(self, file_storage) -> None:
+        """Validate a replacement/new-version file uploaded for this dataset."""
+        from app.features.dataset.services import DatasetMetadataValidationError
+
+        ext = self.allowed_extension()
+        if not (file_storage and file_storage.filename and file_storage.filename.lower().endswith(ext)):
+            raise DatasetMetadataValidationError(f"A {ext} file is required.")
+
+    def attach_version_file(self, stage_dir: str) -> list:
+        """Ingest staged files into domain models for a new version of this dataset."""
+        from app.features.featuremodel.services import FeatureModelService
+
+        return FeatureModelService().create_from_uvl_files(self, base_dir=stage_dir)
+
+    def on_hubfile_replaced(self, hubfile, dest_path: str) -> None:
+        """Domain hook invoked after a draft hubfile is replaced on disk."""
+        from app.features.hubfile.signals import hubfile_created
+
+        hubfile_created.send(hubfile, hubfile_id=hubfile.id, path=dest_path)
 
     def version_root(self) -> "DataSet":
         """Walk back up the lineage to the first version (origin=None)."""
@@ -230,7 +290,9 @@ class DataSet(db.Model):
         return self.ds_meta_data.description
 
     def files(self) -> List[any]:
-        return [file for fm in self.feature_models for file in fm.hubfiles]
+        if self.feature_models:
+            return [file for fm in self.feature_models for file in fm.hubfiles]
+        return list(getattr(self, "hubfiles", []) or [])
 
     def is_synchronized(self) -> bool:
         from app.features.dataset.services import DataSetService
@@ -252,10 +314,10 @@ class DataSet(db.Model):
         return dataservice.count_feature_models(self.id)
 
     def get_files_count(self) -> int:
-        return sum(len(fm.hubfiles) for fm in self.feature_models)
+        return len(self.files())
 
     def get_file_total_size(self) -> int:
-        return sum(file.size for fm in self.feature_models for file in fm.hubfiles)
+        return sum(file.size for file in self.files())
 
     def get_file_total_size_for_human(self) -> str:
         from app.features.dataset.services import SizeService
@@ -315,6 +377,7 @@ class DataSet(db.Model):
         return {
             "title": self.ds_meta_data.title,
             "id": self.id,
+            "dataset_kind": self.dataset_kind,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "created_at_timestamp": int(self.created_at.timestamp()),
             "description": self.ds_meta_data.description,
@@ -330,7 +393,7 @@ class DataSet(db.Model):
             "url": self.get_uvlhub_doi(),
             "download": download_url,
             "zenodo": self.get_zenodo_url(),
-            "files": [file.to_dict() for fm in self.feature_models for file in fm.hubfiles],
+            "files": [file.to_dict() for file in self.files()],
             "files_count": self.get_files_count(),
             "total_size_in_bytes": self.get_file_total_size(),
             "total_size_in_human_format": self.get_file_total_size_for_human(),
@@ -381,6 +444,10 @@ class DataSet(db.Model):
 
     def __repr__(self):
         return f"DataSet<{self.id}>"
+
+
+BaseDataset = DataSet
+UVLDataset = DataSet
 
 
 class DatasetTransferStatus(Enum):
