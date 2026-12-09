@@ -61,3 +61,6 @@
     </div>
 </div>
 {% endblock %}
+
+{# Do not expose authentication credentials to third-party scripts. #}
+{% block external_scripts %}{% endblock %}

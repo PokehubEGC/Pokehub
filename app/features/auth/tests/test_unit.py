@@ -1,3 +1,5 @@
+import hashlib
+
 import pyotp
 import pytest
 
@@ -106,3 +108,28 @@ def test_build_qr_code_data_uri_returns_an_inline_svg():
     data_uri = TwoFactorService.build_qr_code_data_uri("otpauth://totp/Pokehub:a%40b.com?secret=" + SECRET)
 
     assert data_uri.startswith("data:image/svg+xml;base64,")
+
+
+# --- Recovery codes -----------------------------------------------------
+
+RAW = "0123456789ABCDEF0123456789ABCDEF"
+
+
+@pytest.mark.parametrize("value", [RAW, RAW.lower(), "01234567-89abcdef-01234567-89abcdef", " " + RAW + " "])
+def test_normalizes_equivalent_recovery_codes(value):
+    assert TwoFactorService.normalize_recovery_code(value) == RAW
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, 123456, "", "123456", RAW[:-1], RAW + "0", "G" + RAW[1:], "Ａ" + RAW[1:], RAW + "\t"],
+)
+def test_rejects_malformed_recovery_codes(value):
+    assert TwoFactorService.normalize_recovery_code(value) is None
+
+
+def test_hash_is_sha256_of_the_canonical_code():
+    expected = hashlib.sha256(RAW.encode("ascii")).hexdigest()
+    assert TwoFactorService.hash_recovery_code(RAW) == expected
+    assert len(expected) == 64
+    assert TwoFactorService.hash_recovery_code("F" + RAW[1:]) != expected

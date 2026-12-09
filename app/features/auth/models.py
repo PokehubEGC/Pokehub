@@ -25,6 +25,7 @@ class User(db.Model, UserMixin):
     otp_enabled = db.Column(db.Boolean, default=False, server_default=false(), nullable=False)
     # Last TOTP time step accepted, so a code cannot be replayed within its window.
     otp_last_used_step = db.Column(db.BigInteger, nullable=True)
+    recovery_codes = db.relationship("RecoveryCode", cascade="all, delete-orphan", passive_deletes=True)
     api_keys = db.relationship("ApiKey", back_populates="user", cascade="all, delete-orphan")
     external_identities = db.relationship("ExternalIdentity", backref="user", cascade="all, delete-orphan")
 
@@ -61,3 +62,12 @@ class ExternalIdentity(db.Model):
     email = db.Column(db.String(256), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(pytz.utc))
     __table_args__ = (db.UniqueConstraint("provider", "provider_id", name="uq_provider_id"),)
+
+
+class RecoveryCode(db.Model):
+    __tablename__ = "recovery_code"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    code_hash = db.Column(db.String(64), nullable=False)
+    __table_args__ = (db.UniqueConstraint("user_id", "code_hash", name="uq_recovery_code_user_hash"),)

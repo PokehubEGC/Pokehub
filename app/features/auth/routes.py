@@ -3,7 +3,7 @@ from flask_login import current_user, login_required, login_user, logout_user
 
 from app.features.auth import auth_bp
 from app.features.auth.decorators import guest_required
-from app.features.auth.forms import LoginForm, SignupForm, TwoFactorCodeForm
+from app.features.auth.forms import LoginForm, SignupForm, TwoFactorLoginForm
 from app.features.auth.repositories import ExternalIdentityRepository
 from app.features.auth.services import AuthenticationService
 from app.features.captcha.services import CaptchaService
@@ -77,7 +77,7 @@ def login_two_factor():
         flash("Please sign in with your email and password first.", "warning")
         return redirect(url_for("auth.login"))
 
-    form = TwoFactorCodeForm()
+    form = TwoFactorLoginForm()
     if request.method == "POST" and form.validate_on_submit():
         next_url = pending.get("next")
         success, error = authentication_service.complete_two_factor_login(form.code.data)

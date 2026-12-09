@@ -1,4 +1,4 @@
-from flask import flash, jsonify, redirect, render_template, request, session, url_for
+from flask import flash, jsonify, make_response, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 
 from app.features.auth.forms import TwoFactorCodeForm
@@ -129,10 +129,11 @@ def two_factor_setup():
     error = None
     status = 200
     if request.method == "POST" and form.validate_on_submit():
-        if two_factor_service.enable(current_user, secret, form.code.data):
+        recovery_codes = two_factor_service.enable_with_recovery_codes(current_user, secret, form.code.data)
+        if recovery_codes is not None:
             session.pop(TWO_FACTOR_SETUP_SESSION_KEY, None)
             flash("Two-factor authentication enabled.", "success")
-            return redirect(url_for("profile.edit_profile"))
+            return _show_recovery_codes(recovery_codes)
         error = "Invalid code. Check your authenticator app and try again."
         status = 400
 
@@ -162,3 +163,31 @@ def two_factor_disable():
     else:
         flash("Invalid code. Two-factor authentication is still enabled.", "danger")
     return redirect(url_for("profile.edit_profile"))
+
+
+def _show_recovery_codes(codes: list[str]):
+    # Render plaintext directly, never in the database, URL, flash or session.
+    response = make_response(render_template("profile/recovery_codes.html", recovery_codes=codes))
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@profile_bp.route("/profile/2fa/recovery-codes", methods=["GET", "POST"])
+@login_required
+def recovery_codes():
+    if not current_user.has_two_factor_enabled:
+        flash("Enable two-factor authentication first.", "warning")
+        return redirect(url_for("profile.edit_profile"))
+
+    form = TwoFactorCodeForm()
+    error = None
+    status = 200
+    if form.validate_on_submit():
+        codes = two_factor_service.regenerate_recovery_codes(current_user, form.code.data)
+        if codes is not None:
+            return _show_recovery_codes(codes)
+        error = "Invalid code. Your existing recovery codes have not changed."
+        status = 400
+    return render_template("profile/recovery_codes.html", form=form, error=error), status

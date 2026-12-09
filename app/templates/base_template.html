@@ -921,6 +921,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		<script defer src="{{ url_for('static', filename='js/model-cart.js') }}"></script>
 		{% block scripts %}{% endblock %}
 
+		{% block external_scripts %}
 		<script src="https://unpkg.com/feather-icons"></script>
 				
 		<script>
@@ -937,6 +938,7 @@ document.addEventListener('DOMContentLoaded', () => {
 			gtag('config', 'G-EEXQ0FJFDG');
 		</script>
 		<!-- End Google tag (gtag.js) -->
+		{% endblock %}
 
 	</body>
 	<!--end::Body-->

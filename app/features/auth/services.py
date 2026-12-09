@@ -1,7 +1,9 @@
 import base64
+import hashlib
 import hmac
 import io
 import os
+import secrets
 import time
 from urllib.parse import urljoin, urlparse
 
@@ -13,8 +15,9 @@ from flask_login import current_user, login_user
 from splent_framework.configuration.configuration import uploads_folder_name
 from splent_framework.services.BaseService import BaseService
 
+from app import db
 from app.features.auth.models import User
-from app.features.auth.repositories import ExternalIdentityRepository, UserRepository
+from app.features.auth.repositories import ExternalIdentityRepository, RecoveryCodeRepository, UserRepository
 from app.features.profile.models import UserProfile
 from app.features.profile.repositories import UserProfileRepository
 from app.managers.task_queue_manager import TaskQueueManager
@@ -94,7 +97,7 @@ class AuthenticationService(BaseService):
             self.clear_pending_two_factor_login()
             return False, "Your verification session has expired. Please sign in again."
 
-        if TwoFactorService().verify_user_code(user, code):
+        if TwoFactorService().verify_login_code(user, code):
             self.clear_pending_two_factor_login()
             login_user(user, remember=pending["remember"])
             return True, None
@@ -253,9 +256,12 @@ class TwoFactorService(BaseService):
     # Accept the previous and next 30 s step too, to tolerate clock drift.
     VALID_WINDOW = 1
     CODE_LENGTH = 6
+    RECOVERY_CODE_COUNT = 10
+    RECOVERY_CODE_BYTES = 16
 
     def __init__(self):
         super().__init__(UserRepository())
+        self.recovery_repository = RecoveryCodeRepository()
 
     @staticmethod
     def generate_secret() -> str:
@@ -267,7 +273,7 @@ class TwoFactorService(BaseService):
         if code is None:
             return None
         cleaned = str(code).replace(" ", "").replace("-", "").strip()
-        if len(cleaned) != cls.CODE_LENGTH or not cleaned.isdigit():
+        if len(cleaned) != cls.CODE_LENGTH or not cleaned.isascii() or not cleaned.isdigit():
             return None
         return cleaned
 
@@ -303,29 +309,107 @@ class TwoFactorService(BaseService):
                 return step
         return None
 
-    def verify_user_code(self, user: User, code) -> bool:
-        """Check a code against the user's active 2FA and consume it."""
+    @classmethod
+    def normalize_recovery_code(cls, code) -> str | None:
+        if not isinstance(code, str) or not code.isascii():
+            return None
+        normalized = code.replace("-", "").replace(" ", "").upper()
+        if len(normalized) != cls.RECOVERY_CODE_BYTES * 2 or any(c not in "0123456789ABCDEF" for c in normalized):
+            return None
+        return normalized
+
+    @staticmethod
+    def hash_recovery_code(normalized: str) -> str:
+        # Codes contain 128 bits of CSPRNG entropy; a SHA-256 digest is sufficient.
+        return hashlib.sha256(normalized.encode("ascii")).hexdigest()
+
+    def _replace_recovery_codes(self, user_id: int) -> list[str]:
+        # Called inside the same transaction as the locked user's 2FA change.
+        codes = set()
+        while len(codes) < self.RECOVERY_CODE_COUNT:
+            codes.add(secrets.token_hex(self.RECOVERY_CODE_BYTES).upper())
+        normalized = sorted(codes)
+        self.recovery_repository.replace_for_user(user_id, [self.hash_recovery_code(code) for code in normalized])
+        return ["-".join(code[i : i + 8] for i in range(0, len(code), 8)) for code in normalized]
+
+    def _locked_active_user(self, user: User) -> User | None:
+        locked = self.repository.get_for_update(user.id)
+        return locked if locked is not None and locked.active else None
+
+    def _accept_totp(self, user: User, code) -> bool:
         if not user.has_two_factor_enabled:
             return False
         step = self.match_time_step(user.otp_secret, code, user.otp_last_used_step)
         if step is None:
             return False
-        self.repository.update(user.id, otp_last_used_step=step)
+        user.otp_last_used_step = step
         return True
 
-    def enable(self, user: User, secret: str, code) -> bool:
-        """Activate 2FA once the user proves their app holds the secret."""
-        if user.has_two_factor_enabled:
+    def verify_user_code(self, user: User, code) -> bool:
+        """Check and consume a TOTP code (not a recovery code)."""
+        locked = self._locked_active_user(user)
+        if locked is None or not self._accept_totp(locked, code):
+            db.session.rollback()
             return False
+        db.session.commit()
+        return True
+
+    def verify_login_code(self, user: User, code) -> bool:
+        """Accept either TOTP or a one-time recovery code for the pending login."""
+        normalized = self.normalize_recovery_code(code)
+        if normalized is None:
+            return self.verify_user_code(user, code)
+
+        locked = self._locked_active_user(user)
+        if locked is None or not locked.has_two_factor_enabled:
+            db.session.rollback()
+            return False
+        if not self.recovery_repository.consume(locked.id, self.hash_recovery_code(normalized)):
+            db.session.rollback()
+            return False
+        db.session.commit()
+        return True
+
+    def enable_with_recovery_codes(self, user: User, secret: str, code) -> list[str] | None:
+        """Enable 2FA and create the initial codes in one transaction."""
+        locked = self._locked_active_user(user)
+        if locked is None or locked.has_two_factor_enabled:
+            db.session.rollback()
+            return None
         step = self.match_time_step(secret, code)
         if step is None:
-            return False
-        self.repository.update(user.id, otp_secret=secret, otp_enabled=True, otp_last_used_step=step)
-        return True
+            db.session.rollback()
+            return None
+        locked.otp_secret = secret
+        locked.otp_enabled = True
+        locked.otp_last_used_step = step
+        recovery_codes = self._replace_recovery_codes(locked.id)
+        db.session.commit()
+        return recovery_codes
+
+    def enable(self, user: User, secret: str, code) -> bool:
+        """Compatibility wrapper; interactive callers must use enable_with_recovery_codes."""
+        return self.enable_with_recovery_codes(user, secret, code) is not None
+
+    def regenerate_recovery_codes(self, user: User, code) -> list[str] | None:
+        """Replace all remaining codes after a fresh TOTP verification."""
+        locked = self._locked_active_user(user)
+        if locked is None or not self._accept_totp(locked, code):
+            db.session.rollback()
+            return None
+        recovery_codes = self._replace_recovery_codes(locked.id)
+        db.session.commit()
+        return recovery_codes
 
     def disable(self, user: User, code) -> bool:
-        """Deactivate 2FA; requires a currently valid code."""
-        if not self.verify_user_code(user, code):
+        """Deactivate 2FA and invalidate its recovery codes in one transaction."""
+        locked = self._locked_active_user(user)
+        if locked is None or not self._accept_totp(locked, code):
+            db.session.rollback()
             return False
-        self.repository.update(user.id, otp_secret=None, otp_enabled=False, otp_last_used_step=None)
+        locked.otp_secret = None
+        locked.otp_enabled = False
+        locked.otp_last_used_step = None
+        self.recovery_repository.delete_all_by_user(locked.id)
+        db.session.commit()
         return True
