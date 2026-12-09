@@ -373,13 +373,23 @@ def test_github_import_form_and_detailed_breakdown_in_ui():
         path_input.clear()
         path_input.send_keys("models/")
 
-        driver.execute_script("""
+        ddriver.execute_script(
+            """
             window.__originalFetch = window.fetch;
             window.fetch = function(url, options) {
                 if (typeof url === 'string' && url.includes('/hubfile/import-github')) {
                     return Promise.resolve(new Response(JSON.stringify({
-                        imported: [{ filename: 'valid_model.uvl', path: 'models/valid_model.uvl', relative_path: 'models/valid_model.uvl' }],
-                        rejected: [{ filename: 'broken_model.uvl', path: 'models/broken_model.uvl', relative_path: 'models/broken_model.uvl', reason: 'Invalid UVL syntax at line 3' }],
+                        imported: [{
+                            filename: 'valid_model.uvl',
+                            path: 'models/valid_model.uvl',
+                            relative_path: 'models/valid_model.uvl'
+                        }],
+                        rejected: [{
+                            filename: 'broken_model.uvl',
+                            path: 'models/broken_model.uvl',
+                            relative_path: 'models/broken_model.uvl',
+                            reason: 'Invalid UVL syntax at line 3'
+                        }],
                         skipped: []
                     }), {
                         status: 200,
@@ -388,7 +398,8 @@ def test_github_import_form_and_detailed_breakdown_in_ui():
                 }
                 return window.__originalFetch.apply(this, arguments);
             };
-            """)
+            """
+        )
 
         wait.until(EC.element_to_be_clickable((By.ID, "github_upload_btn"))).click()
         wait.until(
