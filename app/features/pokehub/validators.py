@@ -7,13 +7,7 @@ from os import PathLike
 from pathlib import Path
 from typing import Any
 
-try:
-    from app.features.dataset.services import DatasetMetadataValidationError
-except Exception:
-
-    class DatasetMetadataValidationError(Exception):
-        pass
-
+from app.features.dataset.exceptions import DatasetMetadataValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -224,7 +218,7 @@ def validate_pokehub_json_result(data_or_raw: str | bytes | dict) -> tuple[dict 
                     (JsonDiagnostic("json_encoding", "The JSON file must be UTF-8 encoded."),)
                 )
         else:
-            text = data_or_raw
+            text = data_or_raw.lstrip("\ufeff")
 
         if not text.strip():
             return None, JsonValidationResult((JsonDiagnostic("json_empty", "The JSON file is empty."),))

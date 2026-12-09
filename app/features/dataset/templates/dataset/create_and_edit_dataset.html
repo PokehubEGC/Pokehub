@@ -13,6 +13,50 @@
 
 {% block content %}
 
+<style>
+    .uvl-dropzone-area {
+        background-color: #16191d !important;
+        border: 2px dashed #323842 !important;
+        border-radius: 10px !important;
+        padding: 2rem 1.5rem !important;
+        transition: border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .uvl-dropzone-area:hover,
+    .uvl-dropzone-area.dz-drag-hover {
+        border-color: #1677ff !important;
+        background-color: rgba(22, 119, 255, 0.06) !important;
+    }
+
+    .uvl-dropzone-icon {
+        width: 52px;
+        height: 52px;
+        margin: 0 auto;
+        border-radius: 50%;
+        background-color: rgba(22, 119, 255, 0.14);
+        color: #3b82f6;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .uvl-dropzone-area .dropzone-items:not(:empty) {
+        border-top: 1px solid #2a2f37;
+        padding-top: 0.75rem;
+    }
+
+    .uvl-dropzone-area .dropzone-item {
+        background-color: #1e2228 !important;
+        border: 1px solid #2e343e;
+        border-radius: 6px;
+        padding: 0.45rem 0.75rem;
+        margin-top: 0.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+</style>
+
 <div class="stepper stepper-pills stepper-column d-flex flex-column flex-xl-row flex-row-fluid gap-10" id="stepper_upload_dataset">
     <!--begin::Aside-->
     <div class="card d-flex justify-content-center justify-content-xl-start flex-row-auto w-100 w-xl-300px w-xxl-400px">
@@ -143,7 +187,7 @@
         <!--begin::Form-->
         <div class="card-body py-20 w-100 mw-xl-700px px-9" novalidate="novalidate" id="dataset_form_container">
 
-            {# ── STEP 1 — Dataset type ── #}
+            {# â”€â”€ STEP 1 â€” Dataset type â”€â”€ #}
             <div class="current" data-kt-stepper-element="content">
                 <!--begin::Wrapper-->
                 <div class="w-100">
@@ -193,7 +237,7 @@
                 </div>
             </div>
 
-            {# ── STEP 2 — Upload files ── #}
+            {# â”€â”€ STEP 2 â€” Upload files â”€â”€ #}
             <div data-kt-stepper-element="content" {% if is_edit %}style="display:none"{% endif %}>
                 <div class="w-100">
                     <!--begin::Heading-->
@@ -206,36 +250,47 @@
 
                         <form class="form" action="#" method="post">
                             <input type="hidden" name="dataset_kind" value="{{ dataset_kind | default('uvl', true) }}" />
-                            <!--begin::Input group-->
-            
-                                <!--begin::Col-->
-                                    <!--begin::Dropzone-->
-                            <div class="dropzone dropzone-queue mb-2" id="uvl_dropzone" data-accepted-files="{{ accepted_files | default('.uvl,.json,.zip', true) }}" data-dataset-kind="{{ dataset_kind | default('uvl', true) }}" data-file-label="{{ upload_file_label | default('UVL file', true) }}" data-file-ext="{{ upload_file_ext | default('.uvl', true) }}">
-                                        <!--begin::Controls-->
-                                <div class="dropzone-panel mb-lg-0 mb-2">
-                                    <a class="dropzone-select btn btn-sm btn-primary me-2">Attach files</a>
-                                    <a id="clear-all-btn" href="javascript:void(0)" class="btn btn-sm btn-danger">Clear all</a>
+                            <!--begin::Dropzone-->
+                            <div class="dropzone dropzone-queue uvl-dropzone-area mb-3" id="uvl_dropzone" data-accepted-files="{{ accepted_files | default('.uvl,.json,.zip', true) }}" data-dataset-kind="{{ dataset_kind | default('uvl', true) }}" data-file-label="{{ upload_file_label | default('UVL file', true) }}" data-file-ext="{{ upload_file_ext | default('.uvl', true) }}">
+                                <!--begin::Visual Drop Area-->
+                                <div class="text-center">
+                                    <div class="uvl-dropzone-icon mb-3">
+                                        <i class="bi bi-cloud-arrow-up fs-1"></i>
+                                    </div>
+                                    <div class="fw-semibold text-gray-900 fs-5 mb-1">
+                                        Drag &amp; drop your files or ZIP archives here
+                                    </div>
+                                    <span class="text-muted small d-block mb-4">
+                                        {{ upload_step_hint | default('Attach .uvl or .json files, or a .zip containing folders â€” the folder structure inside the zip is kept in your dataset.', true) }}
+                                    </span>
+
+                                    <!--begin::Controls-->
+                                    <div class="dropzone-panel d-flex justify-content-center gap-2 mb-0">
+                                        <a class="dropzone-select btn btn-sm btn-primary">Attach files</a>
+                                        <a id="clear-all-btn" href="javascript:void(0)" class="btn btn-sm btn-danger">Clear all</a>
+                                    </div>
+                                    <!--end::Controls-->
                                 </div>
-                                <span class="text-muted small d-block mb-2">
-                                    {{ upload_step_hint | default('Attach .uvl or .json files, or a .zip containing folders - the folder structure inside the zip is kept in your dataset.', true) }}
-                                </span>
-                                <!--end::Controls-->
-                                <div class="dropzone-items wm-200px">
+                                <!--end::Visual Drop Area-->
+
+                                <div class="dropzone-items wm-200px mt-3">
                                     <div class="dropzone-item" style="display:none">
-                                                <!--begin::File-->
+                                        <!--begin::File-->
                                         <div class="dropzone-file">
                                             <div class="dropzone-filename">
                                                 <span data-dz-name></span>
                                             </div>
                                         </div>
-                                                <!--begin::Toolbar-->
+                                        <!--begin::Toolbar-->
                                         <div class="dropzone-toolbar">
                                             <span class="dropzone-delete" data-dz-remove><i class="bi bi-x fs-1"></i></span>
                                         </div>
                                     </div>
                                 </div>
                             </div>
+                            <!--end::Dropzone-->
                         </form>
+
                         <!-- GitHub Upload Section -->
                         <div class="separator my-5"></div>
                         <div class="mb-5">
@@ -252,9 +307,9 @@
                                         placeholder="main" value="main" />
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label required">Path (file or folder)</label>
-                                    <input type="text" id="github_path" class="form-control" 
-                                        placeholder="{{ github_path_placeholder | default('models/feature.uvl or models/', true) }}" />
+                                    <label class="form-label">Folder path <span class="text-muted fw-normal">(optional)</span></label>
+                                    <input type="text" id="github_path" class="form-control"
+                                        placeholder="{{ github_path_placeholder | default('models/ (leave empty for entire repo)', true) }}" />
                                 </div>
                             </div>
                             
@@ -266,15 +321,16 @@
                             </div>
                             
                             <button type="button" id="github_upload_btn" class="btn btn-sm btn-primary">
-                                Upload from GitHub
+                                Import from GitHub
                             </button>
                             <div id="github_upload_status" class="mt-3 fs-7"></div>
+                            <div id="github_import_breakdown" class="mt-2 fs-7"></div>
                         </div>
                     </div>
                 </div>
             </div>
 
-            {# ── STEP 3 — Dataset info ── #}
+            {# â”€â”€ STEP 3 â€” Dataset info â”€â”€ #}
             <div data-kt-stepper-element="content">
                 <!--begin::Wrapper-->
                 <div class="w-100">
@@ -322,7 +378,7 @@
                 <!--end::Wrapper-->
             </div>
 
-            {# ── STEP 4 — Authors ── #}
+            {# â”€â”€ STEP 4 â€” Authors â”€â”€ #}
             <div data-kt-stepper-element="content">
                 <!--begin::Wrapper-->
                 <div class="w-100">
@@ -341,7 +397,7 @@
                 <!--end::Wrapper-->
             </div>
 
-            {# ── STEP 5 — Summary / Save ── #}
+            {# â”€â”€ STEP 5 â€” Summary / Save â”€â”€ #}
             <div data-kt-stepper-element="content">
                 <!--begin::Wrapper-->
                 <div class="w-100">
@@ -350,7 +406,7 @@
                     </div>
                     <div id="summary"></div>
 
-                    {# ── File management (edit mode, drafts only) ── #}
+                    {# â”€â”€ File management (edit mode, drafts only) â”€â”€ #}
                     {% set _allowed_ext = dataset.allowed_extension() if dataset and dataset.allowed_extension is defined else '.uvl' %}
                     {% set _file_label = dataset.file_type_label() if dataset and dataset.file_type_label is defined else 'UVL file' %}
                     {% if is_edit and dataset and not dataset.ds_meta_data.dataset_doi %}
@@ -380,14 +436,14 @@
                                 var msg = document.getElementById('uvl-replace-msg');
                                 var fd = new FormData();
                                 fd.append('file', file);
-                                msg.innerHTML = '<span class="text-muted">Replacing with ' + file.name + '…</span>';
+                                msg.innerHTML = '<span class="text-muted">Replacing with ' + file.name + 'â€¦</span>';
                                 fetch('/dataset/' + did + '/hubfile/' + hid + '/replace', {
                                     method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' }
                                 })
                                     .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
                                     .then(function (res) {
                                         if (res.ok) {
-                                            msg.innerHTML = '<span class="text-success">✓ ' + res.j.message + '. Reloading…</span>';
+                                            msg.innerHTML = '<span class="text-success">âœ“ ' + res.j.message + '. Reloadingâ€¦</span>';
                                             setTimeout(function () { location.reload(); }, 900);
                                         } else {
                                             msg.innerHTML = '<span class="text-danger">' + (res.j.message || 'Replace failed') + '</span>';
@@ -423,14 +479,14 @@
                                 var msg = document.getElementById('uvl-version-msg');
                                 var fd = new FormData();
                                 fd.append('file', file);
-                                msg.innerHTML = '<span class="text-muted">Publishing a new version on Zenodo… this can take a moment.</span>';
+                                msg.innerHTML = '<span class="text-muted">Publishing a new version on Zenodoâ€¦ this can take a moment.</span>';
                                 fetch('/dataset/' + did + '/new-version', {
                                     method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' }
                                 })
                                     .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
                                     .then(function (res) {
                                         if (res.ok) {
-                                            msg.innerHTML = '<span class="text-success">✓ Version ' + res.j.version + ' published (DOI ' + res.j.doi + '). Opening it…</span>';
+                                            msg.innerHTML = '<span class="text-success">âœ“ Version ' + res.j.version + ' published (DOI ' + res.j.doi + '). Opening itâ€¦</span>';
                                             setTimeout(function () { window.location.href = '/dataset/edit/' + res.j.dataset_id; }, 1300);
                                         } else {
                                             msg.innerHTML = '<span class="text-danger">' + (res.j.message || 'Failed to publish new version') + '</span>';

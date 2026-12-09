@@ -635,7 +635,7 @@ def workbench_content(file_id):
 
     file_path = selected_file.get_full_path()
     try:
-        with open(file_path, "r", encoding="utf-8") as f:
+        with open(file_path, "r", encoding="utf-8-sig") as f:
             uvl = f.read()
     except Exception as e:
         uvl = f"[Error reading file: {e}]"

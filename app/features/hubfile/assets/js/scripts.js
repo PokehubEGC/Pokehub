@@ -5,8 +5,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const id = "#uvl_dropzone";
     const zoneEl = document.querySelector(id);
-
-    // Template de preview
     const previewNode = zoneEl.querySelector(".dropzone-item");
     previewNode.id = "";
     const previewTemplate = previewNode.parentNode.innerHTML;
@@ -334,17 +332,42 @@ document.addEventListener("DOMContentLoaded", function () {
             .catch(err => console.error("Error deleting the file:", err));
     });
 
-    /*
-     * Mostrar banner cuando se rechacen archivos
-     */
     myDropzone.on("error", function (file, message) {
         const errBox = document.getElementById("upload-error");
-        if (errBox) {
-            errBox.classList.remove("d-none");
-            errBox.innerHTML = message;
+        if (!errBox) return;
+
+        const escapeHtml = (text) =>
+            String(text)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+
+        let html = "";
+        if (typeof message === "string") {
+            html = escapeHtml(message);
+        } else if (message && typeof message === "object") {
+            const mainMsg = message.message || message.error || "Error uploading file";
+            html = `<strong>${escapeHtml(mainMsg)}</strong>`;
+
+            const rejected = message.rejected_files || message.errors || message.details;
+            if (Array.isArray(rejected) && rejected.length > 0) {
+                const items = rejected
+                    .map((item) => {
+                        if (typeof item === "string") return `<li>${escapeHtml(item)}</li>`;
+                        const name = item.filename || item.file || item.name || "Unknown file";
+                        const reason = item.reason || item.error || item.message || "Rejected";
+                        return `<li><strong>${escapeHtml(name)}</strong>: ${escapeHtml(reason)}</li>`;
+                    })
+                    .join("");
+                html += `<ul class="mb-0 mt-2 ps-3">${items}</ul>`;
+            }
+        } else {
+            html = "Unexpected upload error";
         }
-        // 🔕 quitar el archivo rechazado del preview
-        //this.removeFile(file);
+
+        errBox.classList.remove("d-none");
+        errBox.innerHTML = html;
     });
     const initialDropzoneFiles = Array.isArray(window.initialDropzoneFiles) ? window.initialDropzoneFiles : [];
     initialDropzoneFiles.forEach(preloadUploadedFile);

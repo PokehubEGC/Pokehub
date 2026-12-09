@@ -1,0 +1,2 @@
+class DatasetMetadataValidationError(Exception):
+    pass

@@ -1829,3 +1829,81 @@ def test_download_counter_increases_after_download_and_appears_in_api(test_clien
     assert stats["downloads"] == 2
     assert isinstance(stats["downloads_per_month"], dict)
     assert sum(stats["downloads_per_month"].values()) == 2
+
+
+# --- Web dataset upload (multiformat ZIP, PurePosixPath & partial ingest) -
+
+
+def test_create_dataset_web_get_clears_temp_and_renders_form(test_client):
+    _login(test_client)
+    with patch.object(dataset_routes.hubfile_service, "clear_temp") as mock_clear:
+        response = test_client.get("/datasets/upload")
+
+    assert response.status_code == 200
+    mock_clear.assert_called_once()
+    test_client.get("/logout", follow_redirects=True)
+
+
+def test_create_dataset_web_serializes_posix_paths_and_returns_partial_ingest(test_client):
+    from pathlib import PurePosixPath
+
+    _login(test_client)
+    mock_dataset = MagicMock(id=101)
+    mock_ds_meta = MagicMock()
+    mock_ingest_result = MagicMock()
+    mock_ingest_result.to_dict.return_value = {
+        "imported": [
+            {"filename": "smarthome.uvl", "relative_path": PurePosixPath("models/home/smarthome.uvl")},
+        ],
+        "rejected": [
+            {"filename": "broken.uvl", "relative_path": PurePosixPath("models/broken.uvl"), "reason": "Syntax error"},
+        ],
+    }
+
+    with (
+        patch("app.features.dataset.routes.LocalDatasetService") as mock_local_cls,
+        patch("app.features.dataset.routes.shutil.rmtree") as mock_rmtree,
+    ):
+        mock_local_cls.return_value.create_local_dataset.return_value = (
+            mock_dataset,
+            mock_ds_meta,
+            [],
+            mock_ingest_result,
+        )
+        response = test_client.post(
+            "/datasets/upload",
+            data={
+                "title": "Multiformat Dataset",
+                "description": "Dataset uploaded from ZIP with folders",
+                "dataset_type": "draft",
+            },
+        )
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["dataset_id"] == 101
+    assert payload["imported"][0]["relative_path"] == "models/home/smarthome.uvl"
+    assert payload["rejected"][0]["relative_path"] == "models/broken.uvl"
+    mock_rmtree.assert_called_once()
+    test_client.get("/logout", follow_redirects=True)
+
+
+def test_create_dataset_web_returns_400_when_all_files_rejected(test_client):
+    _login(test_client)
+    with patch("app.features.dataset.routes.LocalDatasetService") as mock_local_cls:
+        mock_local_cls.return_value.create_local_dataset.side_effect = ValueError(
+            "No valid UVL models found in uploaded files."
+        )
+        response = test_client.post(
+            "/datasets/upload",
+            data={
+                "title": "Invalid Dataset",
+                "description": "Contains only invalid UVL files",
+                "dataset_type": "draft",
+            },
+        )
+
+    assert response.status_code == 400
+    payload = response.get_json()
+    assert "No valid UVL models" in payload["error"]
+    test_client.get("/logout", follow_redirects=True)

@@ -34,9 +34,9 @@ def _sample_team(reglamento="VGC 2024 Reg G", modalidad="Dobles", monotype=False
         "tipo2": "Siniestro",
         "genero": True,
         "naturaleza": "Firme",
-        "habilidad": "Intimidación",
+        "habilidad": "IntimidaciÃ³n",
         "nivel": 50,
-        "movimientos": ["Sorpresa", "Envite Ígneo", "Última Palabra", "Desarme"],
+        "movimientos": ["Sorpresa", "Envite Ãgneo", "Ãšltima Palabra", "Desarme"],
         "objeto": "Gafas Protectoras",
         "tera-type": "Fantasma",
         "shiny": False,
@@ -148,7 +148,7 @@ def test_local_dataset_service_creates_pokehub_dataset_and_zips_json_format(
         logger=MagicMock(),
     )
 
-    dataset, ds_meta, created_models = local_service.create_local_dataset(form, user, temp_root=str(temp_dir))
+    dataset, ds_meta, created_models, _ = local_service.create_local_dataset(form, user, temp_root=str(temp_dir))
 
     assert isinstance(dataset, PokehubDataset)
     assert dataset.dataset_kind == "pokehub"

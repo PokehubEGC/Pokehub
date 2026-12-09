@@ -23,6 +23,7 @@ from werkzeug.utils import secure_filename
 
 from app import db
 from app.features.auth.models import User
+from app.features.dataset.exceptions import DatasetMetadataValidationError
 from app.features.dataset.forms import AuthorForm, DataSetForm, FeatureModelForm
 from app.features.dataset.models import (
     DataSet,
@@ -43,12 +44,12 @@ from app.features.dataset.repositories import (
     DSViewRecordRepository,
 )
 from app.features.featuremodel.repositories import FeatureModelRepository
+from app.features.hubfile.ingest_service import CommonIngestService
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
     HubfileRepository,
     HubfileViewRecordRepository,
 )
-from app.features.hubfile.services import UploadIngestService
 from app.features.statistics.services import StatisticsService
 from app.features.zenodo.services import ZenodoUnavailableError
 
@@ -59,10 +60,6 @@ ORCID_REGEX = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[0-9X]$")
 # 120-char columns, so oversized payloads are rejected before any DB write.
 MAX_API_AUTHORS = 25
 AUTHOR_FIELD_MAX_LENGTH = 120
-
-
-class DatasetMetadataValidationError(Exception):
-    pass
 
 
 class DatasetMetadataUpdateError(Exception):
@@ -188,7 +185,7 @@ class DataSetService(BaseService):
                 feature_model_service=FeatureModelService(),
                 logger=logger,
             )
-            dataset, ds_meta, created_fms = local_service.create_local_dataset(
+            dataset, ds_meta, created_fms, _ = local_service.create_local_dataset(
                 import_form,
                 current_user,
                 temp_root=import_dir,
@@ -429,7 +426,7 @@ class DataSetService(BaseService):
 
         Author names travel to a permanent, public Zenodo record and to the
         dataset page. Unicode control and format characters are removed, which
-        covers the bidirectional overrides that let "Bad‮Name" render as
+        covers the bidirectional overrides that let "Badâ€®Name" render as
         something else entirely, plus newlines and tabs that break a one-line
         credit into several. Whitespace is collapsed and the result normalized
         to NFC so visually identical names compare equal.
@@ -592,7 +589,7 @@ class DataSetService(BaseService):
         """Swap the content of a draft dataset's file with a new upload.
 
         Published datasets are versioned instead (a new linked dataset), so this
-        refuses to edit them in place — that would desync the Zenodo deposition.
+        refuses to edit them in place â€” that would desync the Zenodo deposition.
         The file keeps its stored name; only its content (and checksum/size) and
         the derived domain artefacts change.
         """
@@ -1685,7 +1682,7 @@ class DataSetService(BaseService):
             current_app.logger.info(f"Dataset {dataset_id} deleted successfully")
 
             # Best-effort side effects: the dataset row is already gone, so a
-            # failure here must not roll back the deletion — just log it.
+            # failure here must not roll back the deletion â€” just log it.
             # Remove it (and its hubfile docs) from Explore's search index.
             try:
                 from app.features.elasticsearch.services import ElasticsearchService
@@ -1922,8 +1919,8 @@ class LocalDatasetService:
             ingest_root = temp_root or current_user.temp_folder()
             resolved_kind = self._detect_dataset_kind(form, ingest_root, dataset_kind=dataset_kind)
 
-            # Create DSMetaData
             ds_meta = self.dsmetadata_service.create(
+                commit=False,
                 title=title,
                 description=description,
                 publication_type=publication_type,
@@ -1931,9 +1928,9 @@ class LocalDatasetService:
                 tags=",".join(tags) if tags else "",
                 metadata_synced=True,
             )
-            self.logger.info(f"[LOCAL] DSMetaData created with ID: {ds_meta.id}")
+            db.session.flush()
+            self.logger.info(f"[LOCAL] DSMetaData staged with ID: {ds_meta.id}")
 
-            # Create DataSet (UVLDataset or PokehubDataset)
             if resolved_kind == "pokehub":
                 from app.features.pokehub.models import PokehubDataset
 
@@ -1945,9 +1942,9 @@ class LocalDatasetService:
                 db.session.add(dataset)
             else:
                 dataset = self.dataset_service.create(commit=False, user_id=current_user.id, ds_meta_data_id=ds_meta.id)
-            self.logger.info(f"[LOCAL] DataSet ({resolved_kind}) created with ID: {dataset.id}")
+            db.session.flush()
+            self.logger.info(f"[LOCAL] DataSet ({resolved_kind}) staged with ID: {dataset.id}")
 
-            # Create authors
             i = 0
             while True:
                 name = form.get(f"authors[{i}][name]")
@@ -1957,35 +1954,60 @@ class LocalDatasetService:
                 orcid = form.get(f"authors[{i}][orcid]")
 
                 self.author_service.create(
+                    commit=False,
                     ds_meta_data_id=ds_meta.id,
                     name=name,
                     affiliation=affiliation,
                     orcid=orcid,
                 )
-                self.logger.info(f"[LOCAL] Author #{i} added: {name}, {affiliation}, {orcid}")
+                self.logger.info(f"[LOCAL] Author #{i} staged: {name}, {affiliation}, {orcid}")
                 i += 1
 
-            # Commit to DB
-            db.session.commit()
-            self.logger.info(f"[LOCAL] Dataset {dataset.id} committed to DB")
-
-            ingest = UploadIngestService(self.logger)
             if resolved_kind == "pokehub":
-                from app.features.pokehub.services import PokehubService
+                from app.features.pokehub.validators import validate_json
 
-                pokehub_svc = self.pokehub_service or PokehubService()
-                stage_dir, staged_jsons = ingest.prepare_jsons(ingest_root)
-                self.logger.info(f"[LOCAL] {len(staged_jsons)} JSONs ready in {stage_dir}")
-                created_items = pokehub_svc.create_from_json_files(dataset, base_dir=stage_dir)
+                validators = {".json": validate_json}
             else:
-                stage_dir, staged_uvls = ingest.prepare_uvls(ingest_root)
-                self.logger.info(f"[LOCAL] {len(staged_uvls)} UVLs listos en {stage_dir}")
-                created_items = self.feature_model_service.create_from_uvl_files(dataset, base_dir=stage_dir)
+                from app.features.flamapy.uvl_validator import validate_uvl
+
+                validators = {".uvl": validate_uvl}
+
+            ingest = CommonIngestService(self.logger, validators=validators)
+            ingest_result = ingest.ingest_from_temp_folder(ingest_root)
+
+            if not ingest_result.stage_path or not ingest_result.staged_paths:
+                reasons = "; ".join(f"{r.filename}: {r.reason}" for r in ingest_result.rejected)
+                raise ValueError(
+                    f"No se pudo importar ningún modelo válido. {reasons}"
+                    if reasons
+                    else "No se encontraron archivos de modelos válidos para importar."
+                )
+
+            self.logger.info(
+                f"[LOCAL] {len(ingest_result.staged_paths)} modelos listos en {ingest_result.stage_path} "
+                f"({len(ingest_result.rejected)} rechazados)"
+            )
+
+            try:
+                if resolved_kind == "pokehub":
+                    from app.features.pokehub.services import PokehubService
+
+                    pokehub_svc = self.pokehub_service or PokehubService()
+                    created_items = pokehub_svc.create_from_json_files(dataset, base_dir=ingest_result.stage_path)
+                else:
+                    created_items = self.feature_model_service.create_from_uvl_files(
+                        dataset, base_dir=ingest_result.stage_path
+                    )
+            finally:
+                shutil.rmtree(ingest_result.stage_path, ignore_errors=True)
+
+            if not created_items:
+                raise ValueError("No se pudo crear ningún modelo válido en el dataset.")
 
             dataset.feature_model_count = len(created_items)
             db.session.commit()
 
-            return dataset, ds_meta, created_items
+            return dataset, ds_meta, created_items, ingest_result
 
         except Exception as exc:
             db.session.rollback()
