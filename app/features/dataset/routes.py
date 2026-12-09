@@ -332,7 +332,12 @@ def new_dataset_version(dataset_id):
         abort(403)
     try:
         new_dataset = dataset_service.create_new_version(
-            dataset, request.files.get("file"), current_user, zenodo_service=zenodo_service
+            dataset,
+            request.files.get("file"),
+            current_user,
+            zenodo_service=zenodo_service,
+            title=request.form.get("title"),
+            description=request.form.get("description"),
         )
         indexing_service = IndexingService(index_dataset, index_hubfile, logger)
         indexing_service.index_dataset_and_hubfiles(new_dataset, new_dataset.feature_models)
