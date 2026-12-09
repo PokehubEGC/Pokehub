@@ -430,7 +430,9 @@
                                     .then(function (res) {
                                         if (res.ok) {
                                             msg.innerHTML = '<span class="text-success">✓ Version ' + res.j.version + ' published (DOI ' + res.j.doi + '). Opening it…</span>';
-                                            setTimeout(function () { window.location.href = '/dataset/edit/' + res.j.dataset_id; }, 1300);
+                                            setTimeout(function () {
+                                                window.location.href = '/dataset/edit/' + res.j.dataset_id + '?step=4#uvl-version-manager';
+                                            }, 1300);
                                         } else {
                                             msg.innerHTML = '<span class="text-danger">' + (res.j.message || 'Failed to publish new version') + '</span>';
                                         }
