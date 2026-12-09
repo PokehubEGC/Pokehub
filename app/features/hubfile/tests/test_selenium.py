@@ -373,7 +373,7 @@ def test_github_import_form_and_detailed_breakdown_in_ui():
         path_input.clear()
         path_input.send_keys("models/")
 
-        ddriver.execute_script(
+        driver.execute_script(
             """
             window.__originalFetch = window.fetch;
             window.fetch = function(url, options) {
