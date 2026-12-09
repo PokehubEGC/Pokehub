@@ -142,10 +142,24 @@ class CommonIngestService:
                     continue
 
                 ext = source.suffix.lower()
-                if ext not in supported_extensions:
+                if ext == ".zip":
                     continue
 
                 clean_name = self._strip_uuid_prefix(source.name)
+                if ext not in supported_extensions:
+                    expected = ", ".join(sorted(supported_extensions))
+                    reason = f"Unsupported file format '{ext or 'unknown'}' for this dataset (expected: {expected})."
+                    rejected.append(
+                        RejectedItem(
+                            filename=clean_name,
+                            reason=reason,
+                            diagnostics=[
+                                {"code": "unsupported_format", "message": reason, "line": None, "column": None}
+                            ],
+                        )
+                    )
+                    continue
+
                 validation = self.validators[ext](source)
 
                 if not validation.accepted:
@@ -161,6 +175,7 @@ class CommonIngestService:
                         format=ext.lstrip("."),
                     )
                 )
+
             for archive in sorted(root.iterdir()):
                 if not archive.is_file() or archive.suffix.lower() != ".zip":
                     continue
@@ -186,11 +201,25 @@ class CommonIngestService:
                         reason, diagnostics = self._format_diagnostics(failure.diagnostics)
                         rejected.append(
                             RejectedItem(
-                                filename=failure.original_path,
+                                filename=str(failure.original_path),
                                 reason=reason,
                                 diagnostics=diagnostics,
                             )
                         )
+                    for omitted in result.omitted:
+                        if omitted.code == "extension_not_selected":
+                            expected = ", ".join(sorted(supported_extensions))
+                            ext = omitted.original_path.suffix.lower()
+                            reason = f"Unsupported file format '{ext or 'unknown'}' inside ZIP (expected: {expected})."
+                            rejected.append(
+                                RejectedItem(
+                                    filename=str(omitted.original_path),
+                                    reason=reason,
+                                    diagnostics=[
+                                        {"code": "unsupported_format", "message": reason, "line": None, "column": None}
+                                    ],
+                                )
+                            )
 
             if not staged_paths:
                 shutil.rmtree(stage, ignore_errors=True)

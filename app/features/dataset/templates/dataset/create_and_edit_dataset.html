@@ -307,9 +307,9 @@
                                         placeholder="main" value="main" />
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label required">Path (file or folder)</label>
-                                    <input type="text" id="github_path" class="form-control" 
-                                        placeholder="{{ github_path_placeholder | default('models/feature.uvl or models/', true) }}" />
+                                    <label class="form-label">Folder path <span class="text-muted fw-normal">(optional)</span></label>
+                                    <input type="text" id="github_path" class="form-control"
+                                        placeholder="{{ github_path_placeholder | default('models/ (leave empty for entire repo)', true) }}" />
                                 </div>
                             </div>
                             
@@ -321,9 +321,10 @@
                             </div>
                             
                             <button type="button" id="github_upload_btn" class="btn btn-sm btn-primary">
-                                Upload from GitHub
+                                Import from GitHub
                             </button>
                             <div id="github_upload_status" class="mt-3 fs-7"></div>
+                            <div id="github_import_breakdown" class="mt-2 fs-7"></div>
                         </div>
                     </div>
                 </div>

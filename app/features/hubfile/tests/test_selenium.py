@@ -376,26 +376,11 @@ def test_github_import_form_and_detailed_breakdown_in_ui():
         driver.execute_script("""
             window.__originalFetch = window.fetch;
             window.fetch = function(url, options) {
-                if (typeof url === 'string' && url.includes('/hubfile/list-github-files')) {
+                if (typeof url === 'string' && url.includes('/hubfile/import-github')) {
                     return Promise.resolve(new Response(JSON.stringify({
-                        files: ['valid_model.uvl', 'broken_model.uvl']
-                    }), {
-                        status: 200,
-                        headers: { 'Content-Type': 'application/json' }
-                    }));
-                }
-                if (typeof url === 'string' && url.includes('/hubfile/upload-github')) {
-                    const payload = options && options.body ? JSON.parse(options.body) : {};
-                    if (payload.file_path && payload.file_path.includes('broken_model.uvl')) {
-                        return Promise.resolve(new Response(JSON.stringify({
-                            message: 'Invalid UVL syntax at line 3'
-                        }), {
-                            status: 400,
-                            headers: { 'Content-Type': 'application/json' }
-                        }));
-                    }
-                    return Promise.resolve(new Response(JSON.stringify({
-                        filename: 'temp_valid_model.uvl'
+                        imported: [{ filename: 'valid_model.uvl', path: 'models/valid_model.uvl', relative_path: 'models/valid_model.uvl' }],
+                        rejected: [{ filename: 'broken_model.uvl', path: 'models/broken_model.uvl', relative_path: 'models/broken_model.uvl', reason: 'Invalid UVL syntax at line 3' }],
+                        skipped: []
                     }), {
                         status: 200,
                         headers: { 'Content-Type': 'application/json' }
@@ -406,21 +391,18 @@ def test_github_import_form_and_detailed_breakdown_in_ui():
             """)
 
         wait.until(EC.element_to_be_clickable((By.ID, "github_upload_btn"))).click()
-        file_list = wait.until(EC.visibility_of_element_located((By.ID, "github_file_list_container")))
-        assert "valid_model.uvl" in file_list.text
-        assert "broken_model.uvl" in file_list.text
-
-        wait.until(EC.element_to_be_clickable((By.ID, "github_upload_btn"))).click()
-
-        fast_wait = WebDriverWait(driver, 5, poll_frequency=0.1)
-        status_box = fast_wait.until(
+        wait.until(
             lambda d: (
-                d.find_element(By.ID, "github_upload_status")
-                if "Downloaded 1 file(s) successfully" in d.find_element(By.ID, "github_upload_status").text
-                else False
+                d.find_element(By.ID, "github_import_breakdown").get_attribute("textContent").strip() != ""
+                or d.find_element(By.ID, "github_upload_status").get_attribute("textContent").strip() != ""
             )
         )
-        assert "Failed: 1" in status_box.text
-        fast_wait.until(lambda d: "valid_model.uvl" in d.find_element(By.TAG_NAME, "body").text)
+
+        breakdown_text = driver.find_element(By.ID, "github_import_breakdown").get_attribute("textContent")
+        status_text = driver.find_element(By.ID, "github_upload_status").get_attribute("textContent")
+        combined_text = f"{status_text}\n{breakdown_text}"
+
+        assert "broken_model.uvl" in combined_text
+        assert "Invalid UVL syntax at line 3" in combined_text
     finally:
         close_driver(driver)

@@ -47,11 +47,22 @@ def create_pokehub_dataset():
             pokehub_service=pokehub_service,
         )
         try:
-            dataset, ds_meta, created_models, _ = local_service.create_local_dataset(
+            dataset, ds_meta, created_models, ingest_result = local_service.create_local_dataset(
                 request.form, current_user, dataset_kind="pokehub"
             )
         except Exception as exc:
             return jsonify({"error": f"Error creating dataset: {str(exc)}"}), 400
+
+        def _serialize_paths(obj):
+            if isinstance(obj, dict):
+                return {k: _serialize_paths(v) for k, v in obj.items()}
+            if isinstance(obj, list):
+                return [_serialize_paths(v) for v in obj]
+            if hasattr(obj, "__fspath__"):
+                return str(obj)
+            return obj
+
+        ingest_summary = _serialize_paths(ingest_result.to_dict())
 
         if dataset_type == "draft":
             shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
@@ -60,6 +71,7 @@ def create_pokehub_dataset():
                     {
                         "message": "Dataset created locally (draft).",
                         "dataset_id": dataset.id,
+                        **ingest_summary,
                     }
                 ),
                 200,
@@ -77,6 +89,7 @@ def create_pokehub_dataset():
                                 f"Dataset created locally (ID: {dataset.id}), " f"but Zenodo upload failed: {exc}"
                             ),
                             "dataset_id": dataset.id,
+                            **ingest_summary,
                         }
                     ),
                     200,
@@ -95,6 +108,7 @@ def create_pokehub_dataset():
                         "message": "Dataset created and uploaded to Zenodo.",
                         "dataset_id": dataset.id,
                         "doi": doi,
+                        **ingest_summary,
                     }
                 ),
                 200,
@@ -115,7 +129,7 @@ def create_pokehub_dataset():
         ),
         upload_file_label="JSON team file",
         upload_file_ext=".json",
-        github_path_placeholder="teams/team1.json or teams/",
+        github_path_placeholder="teams/team1.json or teams/ (optional — leave empty for entire repo)",
         preloaded_temp_files=[],
     )
 

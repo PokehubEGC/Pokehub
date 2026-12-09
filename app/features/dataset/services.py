@@ -1920,6 +1920,7 @@ class LocalDatasetService:
             resolved_kind = self._detect_dataset_kind(form, ingest_root, dataset_kind=dataset_kind)
 
             ds_meta = self.dsmetadata_service.create(
+                commit=False,
                 title=title,
                 description=description,
                 publication_type=publication_type,
@@ -1927,9 +1928,9 @@ class LocalDatasetService:
                 tags=",".join(tags) if tags else "",
                 metadata_synced=True,
             )
-            self.logger.info(f"[LOCAL] DSMetaData created with ID: {ds_meta.id}")
+            db.session.flush()
+            self.logger.info(f"[LOCAL] DSMetaData staged with ID: {ds_meta.id}")
 
-            # Create DataSet (UVLDataset or PokehubDataset)
             if resolved_kind == "pokehub":
                 from app.features.pokehub.models import PokehubDataset
 
@@ -1941,7 +1942,8 @@ class LocalDatasetService:
                 db.session.add(dataset)
             else:
                 dataset = self.dataset_service.create(commit=False, user_id=current_user.id, ds_meta_data_id=ds_meta.id)
-            self.logger.info(f"[LOCAL] DataSet ({resolved_kind}) created with ID: {dataset.id}")
+            db.session.flush()
+            self.logger.info(f"[LOCAL] DataSet ({resolved_kind}) staged with ID: {dataset.id}")
 
             i = 0
             while True:
@@ -1952,26 +1954,33 @@ class LocalDatasetService:
                 orcid = form.get(f"authors[{i}][orcid]")
 
                 self.author_service.create(
+                    commit=False,
                     ds_meta_data_id=ds_meta.id,
                     name=name,
                     affiliation=affiliation,
                     orcid=orcid,
                 )
-                self.logger.info(f"[LOCAL] Author #{i} added: {name}, {affiliation}, {orcid}")
+                self.logger.info(f"[LOCAL] Author #{i} staged: {name}, {affiliation}, {orcid}")
                 i += 1
 
-            db.session.commit()
-            self.logger.info(f"[LOCAL] Dataset {dataset.id} committed to DB")
+            if resolved_kind == "pokehub":
+                from app.features.pokehub.validators import validate_json
 
-            ingest = CommonIngestService(self.logger)
+                validators = {".json": validate_json}
+            else:
+                from app.features.flamapy.uvl_validator import validate_uvl
+
+                validators = {".uvl": validate_uvl}
+
+            ingest = CommonIngestService(self.logger, validators=validators)
             ingest_result = ingest.ingest_from_temp_folder(ingest_root)
 
             if not ingest_result.stage_path or not ingest_result.staged_paths:
                 reasons = "; ".join(f"{r.filename}: {r.reason}" for r in ingest_result.rejected)
                 raise ValueError(
-                    f"No se pudo importar ningÃºn modelo vÃ¡lido. {reasons}"
+                    f"No se pudo importar ningún modelo válido. {reasons}"
                     if reasons
-                    else "No se encontraron archivos de modelos vÃ¡lidos para importar."
+                    else "No se encontraron archivos de modelos válidos para importar."
                 )
 
             self.logger.info(
@@ -1991,6 +2000,9 @@ class LocalDatasetService:
                     )
             finally:
                 shutil.rmtree(ingest_result.stage_path, ignore_errors=True)
+
+            if not created_items:
+                raise ValueError("No se pudo crear ningún modelo válido en el dataset.")
 
             dataset.feature_model_count = len(created_items)
             db.session.commit()

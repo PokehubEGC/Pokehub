@@ -359,7 +359,6 @@ def test_import_github_route_error_mapping(test_client, payload, mock_side_effec
 def test_prepare_jsons_uses_secure_zip_processor_and_validates_schema(tmp_path):
     ingest = UploadIngestService(MagicMock())
 
-    # 1. Valid + invalid JSON inside ZIP -> rejected before staging
     bad_dir = tmp_path / "bad_zip_case"
     bad_dir.mkdir()
     (bad_dir / "teams.zip").write_bytes(
@@ -373,10 +372,134 @@ def test_prepare_jsons_uses_secure_zip_processor_and_validates_schema(tmp_path):
     with pytest.raises(ValueError, match="bad.json"):
         ingest.prepare_jsons(str(bad_dir))
 
-    # 2. Zip slip inside JSON ZIP -> blocked with ZipImportError
     slip_dir = tmp_path / "slip_case"
     slip_dir.mkdir()
     (slip_dir / "slip.zip").write_bytes(_make_zip({"../../escape.json": _valid_team_bytes()}))
     with pytest.raises(ZipImportError) as exc_info:
         ingest.prepare_jsons(str(slip_dir))
     assert exc_info.value.code == "unsafe_path"
+
+
+def test_import_github_route_without_folder_imports_entire_repo(test_client, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    _login(test_client)
+
+    archive = _make_zip(
+        {
+            "repo-main/root_team.json": _valid_team_bytes("Garchomp"),
+            "repo-main/nested/sub_team.json": _valid_team_bytes("Flutter Mane"),
+        }
+    )
+
+    with patch(
+        "app.features.hubfile.github_importer.requests.get",
+        side_effect=[_public_metadata_resp(), _MockGitHubResponse(200, archive)],
+    ):
+        resp = test_client.post(
+            "/hubfile/import-github",
+            json={
+                "github_url": "https://github.com/org/repo",
+                "branch": "main",
+                "folder": None,
+                "dataset_kind": "pokehub",
+            },
+        )
+
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["summary"] == {"imported_count": 2, "rejected_count": 0, "skipped_count": 0}
+    assert {item["relative_path"] for item in body["imported"]} == {"root_team.json", "nested/sub_team.json"}
+    test_client.get("/logout", follow_redirects=True)
+
+
+def test_create_local_dataset_rejects_format_mismatch_and_prevents_empty_dataset(test_client, tmp_path, monkeypatch):
+    from app.features.dataset.models import DataSet
+
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    _login(test_client)
+
+    user = UserRepository().get_by_email("test@example.com")
+    initial_count = DataSet.query.count()
+
+    uvl_temp = tmp_path / "uvl_mismatch"
+    uvl_temp.mkdir()
+    (uvl_temp / "team.json").write_bytes(_valid_team_bytes())
+
+    uvl_form = MultiDict(
+        [
+            ("title", "Should Not Exist UVL"),
+            ("description", "Mismatch test"),
+            ("publication_type", "datamanagementplan"),
+            ("dataset_kind", "uvl"),
+            ("authors[0][name]", "Author"),
+        ]
+    )
+    local_service = LocalDatasetService(
+        dsmetadata_service=DSMetaDataService(),
+        dataset_service=DataSetService(),
+        author_service=AuthorService(),
+        feature_model_service=FeatureModelService(),
+        logger=MagicMock(),
+    )
+
+    with pytest.raises(ValueError, match="Unsupported file format '.json'"):
+        local_service.create_local_dataset(uvl_form, user, temp_root=str(uvl_temp), dataset_kind="uvl")
+
+    assert DataSet.query.count() == initial_count
+
+    poke_temp = tmp_path / "pokehub_zip_mismatch"
+    poke_temp.mkdir()
+    (poke_temp / "only_uvl.zip").write_bytes(_make_zip({"models/model.uvl": "features\n    Root\n"}))
+
+    poke_form = MultiDict(
+        [
+            ("title", "Should Not Exist Pokehub"),
+            ("description", "Mismatch zip test"),
+            ("publication_type", "datamanagementplan"),
+            ("dataset_kind", "pokehub"),
+            ("authors[0][name]", "Trainer"),
+        ]
+    )
+    with pytest.raises(ValueError, match="Unsupported file format '.uvl' inside ZIP"):
+        local_service.create_local_dataset(poke_form, user, temp_root=str(poke_temp), dataset_kind="pokehub")
+
+    assert DataSet.query.count() == initial_count
+    test_client.get("/logout", follow_redirects=True)
+
+
+def test_pokehub_upload_route_returns_import_breakdown(test_client, tmp_path, monkeypatch):
+    import os
+    import shutil
+
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    _login(test_client)
+
+    user = UserRepository().get_by_email("test@example.com")
+    temp_dir = user.temp_folder()
+    shutil.rmtree(temp_dir, ignore_errors=True)
+    os.makedirs(temp_dir, exist_ok=True)
+
+    with open(os.path.join(temp_dir, "good_team.json"), "wb") as f:
+        f.write(_valid_team_bytes("Gholdengo"))
+    with open(os.path.join(temp_dir, "wrong_format.uvl"), "w", encoding="utf-8") as f:
+        f.write("features\n    Root\n")
+
+    resp = test_client.post(
+        "/pokehub/upload",
+        data={
+            "title": "Pokehub Partial Import",
+            "description": "Tests breakdown response",
+            "publication_type": "datamanagementplan",
+            "dataset_type": "draft",
+            "authors[0][name]": "Trainer Red",
+        },
+    )
+
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert len(body["imported"]) == 1
+    assert body["imported"][0]["filename"] == "good_team.json"
+    assert len(body["rejected"]) == 1
+    assert body["rejected"][0]["filename"] == "wrong_format.uvl"
+    assert "Unsupported file format '.uvl'" in body["rejected"][0]["reason"]
+    test_client.get("/logout", follow_redirects=True)
