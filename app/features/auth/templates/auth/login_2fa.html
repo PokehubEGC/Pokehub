@@ -11,14 +11,15 @@
             <div class="card-body">
                 <p class="text-muted mb-4">
                     Open your authenticator app (Google Authenticator, Aegis, ...) and enter the
-                    6-digit code it shows for this account.
+                    6-digit code it shows for this account. If you have lost access to your authenticator,
+                    enter one of your unused recovery codes instead.
                 </p>
                 <form method="post" action="{{ url_for('auth.login_two_factor') }}" novalidate>
                     {{ form.hidden_tag() }}
 
                     <div class="mb-4">
                         {{ form.code.label(class="form-label fw-semibold") }}
-                        {{ form.code(class="form-control", placeholder="123456") }}
+                        {{ form.code(class="form-control", placeholder="123456 or 00000000-00000000-00000000-00000000", value="") }}
                         {% for error in form.code.errors %}
                             <div class="text-danger small mt-1">{{ error }}</div>
                         {% endfor %}
@@ -43,3 +44,6 @@
     </div>
 </div>
 {% endblock %}
+
+{# Do not expose authentication credentials to third-party scripts. #}
+{% block external_scripts %}{% endblock %}

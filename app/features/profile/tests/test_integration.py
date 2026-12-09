@@ -57,10 +57,11 @@ def logged_in(test_client):
     yield
     # Leave the shared test user exactly as the other tests expect it.
     from app import db
-    from app.features.auth.models import User
+    from app.features.auth.models import RecoveryCode, User
 
     user = User.query.filter_by(email="test@example.com").first()
     user.otp_secret, user.otp_enabled, user.otp_last_used_step = None, False, None
+    RecoveryCode.query.filter_by(user_id=user.id).delete(synchronize_session=False)
     db.session.commit()
     test_client.get("/logout", follow_redirects=True)
 
@@ -142,8 +143,8 @@ def test_two_factor_setup_with_a_valid_code_enables_2fa(test_client, logged_in):
 
     response = test_client.post("/profile/2fa/setup", data=dict(code=pyotp.TOTP(secret).now()), follow_redirects=False)
 
-    assert response.status_code == 302
-    assert response.headers["Location"].endswith("/profile/edit")
+    assert response.status_code == 200
+    assert b'id="recovery-codes"' in response.data
     user = _stored_user()
     assert user.otp_enabled is True
     assert user.otp_secret == secret

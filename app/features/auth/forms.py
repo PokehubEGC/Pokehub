@@ -32,3 +32,12 @@ class TwoFactorCodeForm(FlaskForm):
         render_kw={"autocomplete": "one-time-code", "inputmode": "numeric", "autofocus": True},
     )
     submit = SubmitField("Verify")
+
+
+class TwoFactorLoginForm(FlaskForm):
+    code = StringField(
+        "Authentication code or recovery code",
+        validators=[DataRequired(), Length(min=6, max=64)],
+        render_kw={"autocomplete": "one-time-code", "autocapitalize": "off", "spellcheck": "false", "autofocus": True},
+    )
+    submit = SubmitField("Verify")

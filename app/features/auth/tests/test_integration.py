@@ -1,14 +1,24 @@
+import hashlib
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pyotp
 import pytest
+from bs4 import BeautifulSoup
 from flask import url_for
 
 from app import db
-from app.features.auth.models import User
-from app.features.auth.services import PENDING_2FA_MAX_ATTEMPTS, PENDING_2FA_SESSION_KEY
+from app.features.auth.models import RecoveryCode, User
+from app.features.auth.services import (
+    PENDING_2FA_MAX_ATTEMPTS,
+    PENDING_2FA_SESSION_KEY,
+    PENDING_2FA_TTL_SECONDS,
+    AuthenticationService,
+    TwoFactorService,
+)
 from app.features.profile.models import UserProfile
+from app.features.profile.routes import TWO_FACTOR_SETUP_SESSION_KEY
 
 pytestmark = pytest.mark.integration
 
@@ -280,7 +290,7 @@ def test_login_with_2fa_rejects_a_malformed_code(test_client, otp_user):
 
     response = test_client.post("/login/2fa", data=dict(code="abc"))
 
-    assert b"Field must be between 6 and 9 characters long" in response.data
+    assert b"Field must be between 6 and 64 characters long" in response.data
     assert not _is_logged_in(test_client)
 
 
@@ -346,3 +356,260 @@ def test_login_with_2fa_and_a_wrong_password_never_reaches_the_code_step(test_cl
     assert b"Invalid credentials" in response.data
     with test_client.session_transaction() as sess:
         assert PENDING_2FA_SESSION_KEY not in sess
+
+
+# --- Recovery codes -----------------------------------------------------
+
+PASSWORD = "recovery-pass-123"
+SECRET = "JBSWY3DPEHPK3PXP"
+NOW = 1_700_000_010
+RECOVERY_URL = "/profile/2fa/recovery-codes"
+STATUS_URL = "/api/v1/auth/status"
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    clock = SimpleNamespace(now=NOW)
+    monkeypatch.setattr("app.features.auth.services.time", SimpleNamespace(time=lambda: clock.now))
+    return clock
+
+
+@pytest.fixture
+def accounts(test_client):
+    test_client.get("/logout")
+    created = []
+
+    def create(email="recovery-http@example.com"):
+        user = AuthenticationService().create_with_profile(
+            name="Recovery", surname="Test", email=email, password=PASSWORD
+        )
+        created.append(user)
+        return user
+
+    yield create
+
+    db.session.rollback()
+    test_client.get("/logout")
+    for user in created:
+        db.session.delete(user.profile)
+        db.session.delete(user)
+    db.session.commit()
+
+
+def _password(client, user, **extra):
+    return client.post("/login", data={"email": user.email, "password": PASSWORD, **extra})
+
+
+def _hashes(user):
+    return {row.code_hash for row in RecoveryCode.query.filter_by(user_id=user.id).all()}
+
+
+def _digest(code):
+    return hashlib.sha256(code.replace("-", "").upper().encode("ascii")).hexdigest()
+
+
+def _codes(response):
+    assert response.status_code == 200
+    pre = BeautifulSoup(response.data, "html.parser").select_one("#recovery-codes")
+    assert pre is not None
+    codes = pre.get_text().splitlines()
+    assert len(codes) == len(set(codes)) == 10
+    return codes
+
+
+def _assert_pending(client, user):
+    assert client.get(STATUS_URL).status_code == 401
+    with client.session_transaction() as sess:
+        assert sess[PENDING_2FA_SESSION_KEY]["user_id"] == user.id
+
+
+def _assert_authenticated(client, user):
+    response = client.get(STATUS_URL)
+    assert response.status_code == 200
+    assert response.get_json()["user"]["email"] == user.email
+    with client.session_transaction() as sess:
+        assert PENDING_2FA_SESSION_KEY not in sess
+
+
+def _assert_not_disclosed(response, codes):
+    assert b'id="recovery-codes"' not in response.data
+    assert all(code.encode() not in response.data for code in codes)
+
+
+def _assert_sensitive_response(client, response, codes):
+    assert "no-store" in response.headers["Cache-Control"]
+    assert "private" in response.headers["Cache-Control"]
+    assert response.headers["Pragma"] == "no-cache"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+    assert "Location" not in response.headers
+    assert all(code not in str(response.headers) for code in codes)
+    with client.session_transaction() as sess:
+        assert all(code not in repr(dict(sess)) for code in codes)
+
+
+@pytest.fixture
+def enabled_account(accounts, clock):
+    user = accounts()
+    codes = TwoFactorService().enable_with_recovery_codes(user, SECRET, pyotp.TOTP(SECRET).at(clock.now))
+    assert codes is not None
+    return user, codes
+
+
+def test_setup_displays_codes_once_and_never_stores_them_in_cleartext(test_client, accounts, clock):
+    user = accounts()
+    _password(test_client, user)
+    test_client.get("/profile/2fa/setup")
+    with test_client.session_transaction() as sess:
+        secret = sess[TWO_FACTOR_SETUP_SESSION_KEY]["secret"]
+    assert _hashes(user) == set()
+    response = test_client.post("/profile/2fa/setup", data={"code": pyotp.TOTP(secret).at(clock.now)})
+    codes = _codes(response)
+    _assert_sensitive_response(test_client, response, codes)
+    assert _hashes(user) == {_digest(code) for code in codes}
+    with test_client.session_transaction() as sess:
+        assert TWO_FACTOR_SETUP_SESSION_KEY not in sess
+    _assert_not_disclosed(test_client.get(RECOVERY_URL), codes)
+    _assert_not_disclosed(test_client.get("/profile/edit"), codes)
+    assert test_client.get("/profile/2fa/setup").status_code == 302
+
+
+def test_invalid_setup_generates_no_recovery_codes(test_client, accounts, clock):
+    user = accounts()
+    _password(test_client, user)
+    test_client.get("/profile/2fa/setup")
+    response = test_client.post("/profile/2fa/setup", data={"code": "abcdef"})
+    assert response.status_code == 400
+    assert _hashes(user) == set()
+    assert not user.has_two_factor_enabled
+
+
+def test_recovery_login_consumes_code_and_preserves_safe_next_url(test_client, enabled_account):
+    user, codes = enabled_account
+    response = _password(test_client, user, next="/profile/edit")
+    assert response.headers["Location"].endswith("/login/2fa")
+    _assert_pending(test_client, user)
+    assert b"recovery code" in test_client.get("/login/2fa").data
+    response = test_client.post("/login/2fa", data={"code": codes[0].lower()})
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/profile/edit")
+    _assert_authenticated(test_client, user)
+    assert _hashes(user) == {_digest(code) for code in codes[1:]}
+    test_client.get("/logout")
+    _password(test_client, user)
+    response = test_client.post("/login/2fa", data={"code": codes[0]})
+    assert response.status_code == 401
+    assert b"Invalid verification code" in response.data
+    assert codes[0].encode() not in response.data
+    _assert_pending(test_client, user)
+    test_client.post("/login/2fa", data={"code": codes[1]})
+    _assert_authenticated(test_client, user)
+
+
+def test_recovery_code_without_password_step_or_with_wrong_password_is_not_consumed(test_client, enabled_account):
+    user, codes = enabled_account
+    assert test_client.post("/login/2fa", data={"code": codes[0]}).status_code == 302
+    test_client.post("/login", data={"email": user.email, "password": "wrong"})
+    response = test_client.post("/login/2fa", data={"code": codes[0]})
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/login")
+    assert test_client.get(STATUS_URL).status_code == 401
+    assert _hashes(user) == {_digest(code) for code in codes}
+
+
+def test_recovery_code_from_another_account_does_not_authenticate(test_client, enabled_account, accounts, clock):
+    user, codes = enabled_account
+    other = accounts("other-recovery-http@example.com")
+    other_codes = TwoFactorService().enable_with_recovery_codes(other, SECRET, pyotp.TOTP(SECRET).at(clock.now))
+    _password(test_client, other)
+    assert test_client.post("/login/2fa", data={"code": codes[0]}).status_code == 401
+    _assert_pending(test_client, other)
+    assert _hashes(user) == {_digest(code) for code in codes}
+    assert _hashes(other) == {_digest(code) for code in other_codes}
+
+
+def test_recovery_login_obeys_pending_session_expiry(test_client, enabled_account, clock):
+    user, codes = enabled_account
+    _password(test_client, user)
+    clock.now += PENDING_2FA_TTL_SECONDS + 1
+    response = test_client.post("/login/2fa", data={"code": codes[0]})
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/login")
+    assert test_client.get(STATUS_URL).status_code == 401
+    assert _digest(codes[0]) in _hashes(user)
+
+
+def test_failed_recovery_codes_obey_the_shared_attempt_limit(test_client, enabled_account):
+    user, codes = enabled_account
+    wrong = next(f"{n:032X}" for n in range(11) if _digest(f"{n:032X}") not in _hashes(user))
+    _password(test_client, user)
+    for attempt in range(1, PENDING_2FA_MAX_ATTEMPTS):
+        assert test_client.post("/login/2fa", data={"code": wrong}).status_code == 401
+        with test_client.session_transaction() as sess:
+            assert sess[PENDING_2FA_SESSION_KEY]["attempts"] == attempt
+    response = test_client.post("/login/2fa", data={"code": wrong})
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/login")
+    assert test_client.post("/login/2fa", data={"code": codes[0]}).status_code == 302
+    assert test_client.get(STATUS_URL).status_code == 401
+    assert _digest(codes[0]) in _hashes(user)
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_recovery_management_requires_authentication(test_client, accounts, method):
+    user = accounts()
+    response = getattr(test_client, method)(RECOVERY_URL)
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
+    assert _hashes(user) == set()
+
+
+def test_recovery_management_is_unavailable_without_2fa(test_client, accounts):
+    user = accounts()
+    _password(test_client, user)
+    for method in (test_client.get, test_client.post):
+        response = method(RECOVERY_URL)
+        assert response.status_code == 302
+        assert response.headers["Location"].endswith("/profile/edit")
+    assert _hashes(user) == set()
+
+
+def test_regeneration_requires_totp_and_never_redisplays_old_codes(test_client, enabled_account, clock):
+    user, old = enabled_account
+    _password(test_client, user)
+    test_client.post("/login/2fa", data={"code": old[0]})
+    assert RECOVERY_URL.encode() in test_client.get("/profile/edit").data
+    _assert_not_disclosed(test_client.get(RECOVERY_URL), old)
+    for invalid in ("abcdef", pyotp.TOTP(SECRET).at(clock.now)):
+        assert test_client.post(RECOVERY_URL, data={"code": invalid}).status_code == 400
+    # Recovery codes cannot authorize regeneration (the form rejects their length).
+    response = test_client.post(RECOVERY_URL, data={"code": old[1]})
+    _assert_not_disclosed(response, old)
+    assert _hashes(user) == {_digest(code) for code in old[1:]}
+    clock.now += 30
+    response = test_client.post(RECOVERY_URL, data={"code": pyotp.TOTP(SECRET).at(clock.now)})
+    new = _codes(response)
+    _assert_sensitive_response(test_client, response, new)
+    assert set(new).isdisjoint(old)
+    assert _hashes(user) == {_digest(code) for code in new}
+    _assert_not_disclosed(test_client.get(RECOVERY_URL), new)
+    test_client.get("/logout")
+    _password(test_client, user)
+    assert test_client.post("/login/2fa", data={"code": old[1]}).status_code == 401
+    test_client.post("/login/2fa", data={"code": new[0]})
+    _assert_authenticated(test_client, user)
+
+
+def test_disable_revokes_all_codes_and_password_login_works_again(test_client, enabled_account, clock):
+    user, codes = enabled_account
+    _password(test_client, user)
+    test_client.post("/login/2fa", data={"code": codes[0]})
+    test_client.post("/profile/2fa/disable", data={"code": codes[1]})
+    assert user.has_two_factor_enabled
+    assert len(_hashes(user)) == 9
+    clock.now += 30
+    assert test_client.post("/profile/2fa/disable", data={"code": pyotp.TOTP(SECRET).at(clock.now)}).status_code == 302
+    assert not user.has_two_factor_enabled
+    assert _hashes(user) == set()
+    test_client.get("/logout")
+    _password(test_client, user)
+    _assert_authenticated(test_client, user)

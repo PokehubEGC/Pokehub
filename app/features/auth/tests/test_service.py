@@ -1,10 +1,15 @@
+import hashlib
+import re
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pyotp
 import pytest
 
-from app.features.auth.repositories import UserRepository
+from app import db
+from app.features.auth.models import RecoveryCode
+from app.features.auth.repositories import RecoveryCodeRepository, UserRepository
 from app.features.auth.services import CONFIRMATION_EMAIL_TASK, AuthenticationService, TwoFactorService
 from app.features.profile.repositories import UserProfileRepository
 
@@ -170,3 +175,180 @@ def test_login_refuses_a_user_with_2fa(test_app, clean_database):
         assert AuthenticationService().authenticate("otp@example.com", "pw-123456") is not None
         # The password alone must never log a 2FA user in.
         assert AuthenticationService().login("otp@example.com", "pw-123456") is False
+
+
+# --- Recovery codes -----------------------------------------------------
+
+NOW = 1_700_000_010  # exact beginning of a 30-second step
+SECRET = "JBSWY3DPEHPK3PXP"
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    clock = SimpleNamespace(now=NOW)
+    monkeypatch.setattr("app.features.auth.services.time", SimpleNamespace(time=lambda: clock.now))
+    return clock
+
+
+def _recovery_user(email="recovery-service@example.com", **kwargs):
+    return UserRepository().create(email=email, password="pw-123456", **kwargs)
+
+
+def _hashes(user):
+    return {row.code_hash for row in RecoveryCode.query.filter_by(user_id=user.id).all()}
+
+
+def _digest(code):
+    return hashlib.sha256(code.replace("-", "").upper().encode("ascii")).hexdigest()
+
+
+def _enable(user, clock):
+    codes = TwoFactorService().enable_with_recovery_codes(user, SECRET, pyotp.TOTP(SECRET).at(clock.now))
+    assert codes is not None
+    return codes
+
+
+def test_enable_generates_ten_distinct_codes_and_persists_only_hashes(test_app, clean_database, clock):
+    user = _recovery_user()
+    codes = _enable(user, clock)
+    assert len(codes) == len(set(codes)) == 10
+    assert all(re.fullmatch(r"[0-9A-F]{8}(?:-[0-9A-F]{8}){3}", code) for code in codes)
+    assert user.has_two_factor_enabled
+    assert _hashes(user) == {_digest(code) for code in codes}
+    assert all(code not in _hashes(user) and code.replace("-", "") not in _hashes(user) for code in codes)
+
+
+def test_generation_uses_secure_random_bytes_and_retries_duplicates(test_app, clean_database, clock):
+    user = _recovery_user()
+    tokens = [f"{n:032x}" for n in range(10)]
+    with patch("app.features.auth.services.secrets.token_hex", side_effect=[tokens[0], *tokens]) as random_hex:
+        codes = _enable(user, clock)
+    assert len(set(codes)) == 10
+    assert random_hex.call_count == 11
+    assert all(call.args == (16,) for call in random_hex.call_args_list)
+    assert {code.replace("-", "").lower() for code in codes} == set(tokens)
+
+
+def test_invalid_setup_does_not_generate_codes(test_app, clean_database, clock):
+    user = _recovery_user()
+    assert TwoFactorService().enable_with_recovery_codes(user, SECRET, "invalid") is None
+    assert not user.has_two_factor_enabled
+    assert _hashes(user) == set()
+
+
+def test_enable_cannot_overwrite_an_already_enabled_account(test_app, clean_database, clock):
+    user = _recovery_user()
+    original = _enable(user, clock)
+    clock.now += 30
+    assert TwoFactorService().enable_with_recovery_codes(user, SECRET, pyotp.TOTP(SECRET).at(clock.now)) is None
+    assert _hashes(user) == {_digest(code) for code in original}
+
+
+def test_consumes_only_the_used_code_and_accepts_equivalent_input(test_app, clean_database, clock):
+    user = _recovery_user()
+    codes = _enable(user, clock)
+    service = TwoFactorService()
+    step = user.otp_last_used_step
+    assert service.verify_login_code(user, codes[0].replace("-", "").lower()) is True
+    assert service.verify_login_code(user, codes[0]) is False
+    assert user.otp_last_used_step == step
+    assert _hashes(user) == {_digest(code) for code in codes[1:]}
+    assert service.verify_login_code(user, codes[1]) is True
+
+
+def test_wrong_and_malformed_codes_leave_all_codes_available(test_app, clean_database, clock):
+    user = _recovery_user()
+    original = _enable(user, clock)
+    wrong = next(f"{n:032X}" for n in range(11) if _digest(f"{n:032X}") not in _hashes(user))
+    service = TwoFactorService()
+    assert service.verify_login_code(user, wrong) is False
+    assert service.verify_login_code(user, "invalid") is False
+    assert _hashes(user) == {_digest(code) for code in original}
+
+
+def test_code_cannot_authenticate_a_different_account(test_app, clean_database, clock):
+    owner, other = _recovery_user(), _recovery_user("other-service@example.com")
+    codes = _enable(owner, clock)
+    other_codes = _enable(other, clock)
+    service = TwoFactorService()
+    assert service.verify_login_code(other, codes[0]) is False
+    assert _hashes(other) == {_digest(code) for code in other_codes}
+    assert service.verify_login_code(owner, codes[0]) is True
+
+
+@pytest.mark.parametrize("active, enabled", [(False, True), (True, False)])
+def test_code_is_not_consumed_for_inactive_or_2fa_disabled_user(test_app, clean_database, clock, active, enabled):
+    user = _recovery_user(active=active, otp_enabled=enabled, otp_secret=SECRET if enabled else None)
+    code = "A" * 32
+    RecoveryCodeRepository().replace_for_user(user.id, [_digest(code)])
+    db.session.commit()
+    assert TwoFactorService().verify_login_code(user, code) is False
+    assert _hashes(user) == {_digest(code)}
+
+
+def test_totp_login_still_works_without_consuming_recovery_codes(test_app, clean_database, clock):
+    user = _recovery_user()
+    codes = _enable(user, clock)
+    clock.now += 30
+    totp = pyotp.TOTP(SECRET).at(clock.now)
+    service = TwoFactorService()
+    assert service.verify_login_code(user, totp) is True
+    assert service.verify_login_code(user, totp) is False
+    assert _hashes(user) == {_digest(code) for code in codes}
+
+
+def test_regeneration_invalidates_old_codes_and_restores_full_set(test_app, clean_database, clock):
+    user = _recovery_user()
+    old = _enable(user, clock)
+    service = TwoFactorService()
+    assert service.verify_login_code(user, old[0]) is True
+    clock.now += 30
+    new = service.regenerate_recovery_codes(user, pyotp.TOTP(SECRET).at(clock.now))
+    assert len(new) == len(set(new)) == 10
+    assert set(new).isdisjoint(old)
+    assert _hashes(user) == {_digest(code) for code in new}
+    assert all(not service.verify_login_code(user, code) for code in old)
+    assert service.verify_login_code(user, new[0]) is True
+
+
+def test_regeneration_requires_fresh_totp_not_a_recovery_code(test_app, clean_database, clock):
+    user = _recovery_user()
+    codes = _enable(user, clock)
+    service = TwoFactorService()
+    for invalid in ("invalid", pyotp.TOTP(SECRET).at(clock.now), codes[0]):
+        assert service.regenerate_recovery_codes(user, invalid) is None
+    assert _hashes(user) == {_digest(code) for code in codes}
+
+
+def test_existing_2fa_user_can_generate_first_recovery_codes(test_app, clean_database, clock):
+    user = _recovery_user(otp_enabled=True, otp_secret=SECRET)
+    assert _hashes(user) == set()
+    codes = TwoFactorService().regenerate_recovery_codes(user, pyotp.TOTP(SECRET).at(clock.now))
+    assert len(codes) == 10
+    assert _hashes(user) == {_digest(code) for code in codes}
+
+
+def test_disable_requires_totp_and_revokes_all_recovery_codes(test_app, clean_database, clock):
+    user = _recovery_user()
+    codes = _enable(user, clock)
+    service = TwoFactorService()
+    assert service.disable(user, codes[0]) is False
+    assert _hashes(user) == {_digest(code) for code in codes}
+    clock.now += 30
+    assert service.disable(user, pyotp.TOTP(SECRET).at(clock.now)) is True
+    assert not user.has_two_factor_enabled
+    assert _hashes(user) == set()
+    assert service.verify_login_code(user, codes[0]) is False
+
+
+def test_all_codes_can_be_exhausted_without_disabling_totp(test_app, clean_database, clock):
+    user = _recovery_user()
+    codes = _enable(user, clock)
+    service = TwoFactorService()
+    for code in codes:
+        assert service.verify_login_code(user, code) is True
+    assert _hashes(user) == set()
+    assert all(not service.verify_login_code(user, code) for code in codes)
+    assert user.has_two_factor_enabled
+    clock.now += 30
+    assert service.verify_login_code(user, pyotp.TOTP(SECRET).at(clock.now)) is True

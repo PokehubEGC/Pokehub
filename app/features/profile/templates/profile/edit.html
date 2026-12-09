@@ -206,8 +206,12 @@
                 {% if current_user.has_two_factor_enabled %}
                     <p class="mb-4">
                         <span class="badge badge-light-success me-2">Enabled</span>
-                        A code from your authenticator app is required after your password when you sign in.
+                        A code from your authenticator app or an unused recovery code is required after your password when you sign in.
                     </p>
+                    <div class="mb-4">
+                        <a href="{{ url_for('profile.recovery_codes') }}" class="btn btn-light-primary">Generate recovery codes</a>
+                        <p class="text-muted mt-2 mb-0">Create a new set of single-use codes if needed. This replaces any previous codes.</p>
+                    </div>
                     <form method="POST" action="{{ url_for('profile.two_factor_disable') }}" novalidate>
                         {{ two_factor_form.hidden_tag() }}
                         <div class="mb-4">
