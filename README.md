@@ -1,31 +1,50 @@
 <div align="center">
 
   <!-- CI Workflows -->
-  <a href="">[![Pytest Testing Suite](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_pytest.yml/badge.svg?branch=main)](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_pytest.yml)</a>
-  <a href="">[![Commits Syntax Checker](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_commits.yml/badge.svg?branch=main)](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_commits.yml)</a>
-  <a href="">[![Lint](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_lint.yml/badge.svg?branch=main)](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_lint.yml)</a>
+  <a href="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_pytest.yml">
+    <img src="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_pytest.yml/badge.svg?branch=main" alt="Pytest Testing Suite">
+  </a>
+  <a href="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_lint.yml">
+    <img src="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_lint.yml/badge.svg?branch=main" alt="Python Lint">
+  </a>
+  <a href="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_commits.yml">
+    <img src="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_commits.yml/badge.svg?branch=main" alt="Commits Syntax Checker">
+  </a>
+
+  <!-- Codacy -->
+  <a href="https://app.codacy.com/gh/PokehubEGC/Pokehub/dashboard">
+    <img src="https://app.codacy.com/project/badge/Grade/d760ddcf67744a53bb929ec6c4c52b33" alt="Codacy Code Quality">
+  </a>
+  <a href="https://app.codacy.com/gh/PokehubEGC/Pokehub/dashboard">
+    <img src="https://app.codacy.com/project/badge/Coverage/d760ddcf67744a53bb929ec6c4c52b33" alt="Codacy Coverage">
+  </a>
 
 </div>
 
-<div style="text-align: center; margin-top: 10px">
-  <img src="https://www.uvlhub.io/static/media/logos/default.svg" alt="Logo">
-</div>
+<p align="center">
+  <img src="app/static/media/logos/pokehub_logo.png" alt="Pokéhub Logo" width="400">
+</p>
 
-# uvlhub
+# Pokéhub
 
-**uvlhub** is a repository of feature models in **UVL** (Universal Variability Language) format, integrated with Zenodo and flamapy, and developed following Open Science principles by DiversoLab.
+**Pokéhub** is an open-source web platform for storing, managing,
+exploring and sharing Pokémon team datasets in **JSON** format and
+feature models in **UVL** (Universal Variability Language) format.
 
-This version of the product is **built on top of [`splent_framework`](https://pypi.org/project/splent-framework/)**, installed as a pip dependency (pinned in `pyproject.toml`; its code does **not** live in this repository). The framework provides the common infrastructure — base blueprints, services, repositories, seeders, configuration and database management — so the product repository focuses on uvlhub's own logic.
+Built upon [UVLHub](https://github.com/diverso-lab/uvlhub), Pokéhub
+extends its original functionality with dedicated support for Pokémon
+teams, including structured JSON validation, dataset management and
+team visualization, while retaining its feature modelling capabilities.
 
-The code lives as a Flask application under `app/`, organized into self-contained **features**, and ships with **rosemary**, the project's CLI.
+The platform integrates with **Zenodo** for dataset publication and DOI
+assignment, **GitHub** for repository integration, and **FlamaPy** for
+feature model analysis. It also provides dataset search, versioning,
+community ratings and feature model generation.
 
----
-
-## Documentation notice
-
-> **`docs.uvlhub.io` is outdated.** It no longer reflects the current architecture built on `splent_framework`.
->
-> The up-to-date documentation lives in this repository's [`docs/`](docs/) folder.
+Pokéhub is built on top of
+[`splent_framework`](https://pypi.org/project/splent-framework/) as a
+modular Flask application, organized into self-contained features
+under `app/`, and ships with **rosemary**, the project's CLI.
 
 ---
 
