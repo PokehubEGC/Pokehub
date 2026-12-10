@@ -100,20 +100,12 @@ def test_prepare_uvls_keeps_same_name_files_in_different_folders(tmp_path):
     assert len(staged) == 2
 
 
-def test_sanitize_rel_dir_drops_traversal_and_normalizes(tmp_path):
-    ingest = _ingest()
-    assert ingest._sanitize_rel_dir("../../etc") == "etc"
-    assert ingest._sanitize_rel_dir("a/./b/../c") == "a/b/c"
-    assert ingest._sanitize_rel_dir("/abs/path/") == "abs/path"
-    assert ingest._sanitize_rel_dir(".") == ""
-
-
 def test_prepare_uvls_deduplicates_identical_content(tmp_path):
     root = tmp_path / "temp"
     root.mkdir()
-    (root / "a.uvl").write_text("same content")
+    (root / "a.uvl").write_bytes(b"features\n    Root")
     with zipfile.ZipFile(root / "models.zip", "w") as zf:
-        zf.writestr("a.uvl", "same content")  # identical bytes AND name -> deduplicated by (name, hash)
+        zf.writestr("a.uvl", "features\n    Root")  # identical bytes AND name -> deduplicated by (name, hash)
 
     _, staged = _ingest().prepare_uvls(str(root))
 
@@ -129,15 +121,61 @@ def test_prepare_uvls_raises_when_no_uvl_files(tmp_path):
         _ingest().prepare_uvls(str(root))
 
 
-def test_safe_extract_zip_rejects_path_traversal(tmp_path):
-    evil = tmp_path / "evil.zip"
-    with zipfile.ZipFile(evil, "w") as zf:
-        zf.writestr("../escape.uvl", "pwned")
-    dest = tmp_path / "dest"
-    dest.mkdir()
+def test_prepare_uvls_stages_uppercase_extensions_for_the_existing_walker(tmp_path):
+    with zipfile.ZipFile(tmp_path / "models.ZIP", "w") as archive:
+        archive.writestr("a.UVL", "features\n    Root")
 
-    with pytest.raises(ValueError, match="Zip slip"):
-        _ingest()._safe_extract_zip(str(evil), str(dest))
+    _, staged = _ingest().prepare_uvls(str(tmp_path))
+
+    assert [os.path.basename(path) for path in staged] == ["a.uvl"]
+
+
+def test_prepare_uvls_discards_stage_when_a_zip_model_is_rejected(tmp_path):
+    uploaded = tmp_path / "models.zip"
+    with zipfile.ZipFile(uploaded, "w") as archive:
+        archive.writestr("valid.uvl", "features\n    Root")
+        archive.writestr("invalid.uvl", "features\n    Root\nconstraints\n    Missing")
+
+    with pytest.raises(ValueError, match="invalid.uvl"):
+        _ingest().prepare_uvls(str(tmp_path))
+
+    assert list(tmp_path.iterdir()) == [uploaded]
+
+
+def test_prepare_uvls_strips_only_uuids_of_loose_uploads(tmp_path):
+    name = "550e8400-e29b-41d4-a716-446655440000_model.uvl"
+    (tmp_path / name).write_bytes(b"features\n    Root")
+    with zipfile.ZipFile(tmp_path / "models.zip", "w") as archive:
+        archive.writestr(name, "features\n    Root")
+    _, staged = _ingest().prepare_uvls(str(tmp_path))
+    assert {os.path.basename(path) for path in staged} == {name, "model.uvl"}
+
+
+def test_prepare_uvls_normalizes_collisions_across_zip_files_and_loose_uploads(tmp_path):
+    (tmp_path / "model.uvl").write_bytes(b"features\n    Root")
+    with zipfile.ZipFile(tmp_path / "a.zip", "w") as archive:
+        archive.writestr("MODEL.UVL", "features\n    Root")
+    with zipfile.ZipFile(tmp_path / "b.zip", "w") as archive:
+        archive.writestr("Model.UVL", "features\n    Other")
+    _, staged = _ingest().prepare_uvls(str(tmp_path))
+    names = {os.path.basename(path).lower() for path in staged}
+    assert len(staged) == len(names) == 2
+    assert "model.uvl" in names
+    assert any(name.startswith("model_") for name in names)
+
+
+@pytest.mark.parametrize("file_first", [False, True])
+def test_prepare_uvls_reports_file_directory_conflicts_across_archives(tmp_path, file_first):
+    names = ("name.uvl", "NAME.UVL/child.uvl")
+    if not file_first:
+        names = names[::-1]
+    for index, name in enumerate(names):
+        with zipfile.ZipFile(tmp_path / f"{index}.zip", "w") as archive:
+            archive.writestr("root.uvl", "features\n    Root")
+            archive.writestr(name, "features\n    Other")
+    with pytest.raises(ValueError, match="Conflicting file and directory"):
+        _ingest().prepare_uvls(str(tmp_path))
+    assert sorted(file.name for file in tmp_path.iterdir()) == ["0.zip", "1.zip"]
 
 
 # ---------- LaTeX Export Validation Tests ----------

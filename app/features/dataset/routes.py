@@ -49,6 +49,7 @@ from app.features.dataset.services import (
     DSViewRecordService,
     LocalDatasetService,
 )
+from app.features.dataset.zenodo_links import zenodo_record_url
 from app.features.elasticsearch.services import IndexingService
 from app.features.elasticsearch.utils import index_dataset, index_hubfile
 from app.features.featuremodel.services import FeatureModelService
@@ -131,7 +132,6 @@ def create_dataset():
     if request.method == "POST":
         dataset_type = request.form.get("dataset_type", "draft")
 
-        # 1. Create the local dataset
         local_service = LocalDatasetService(
             dsmetadata_service,
             dataset_service,
@@ -140,11 +140,23 @@ def create_dataset():
             logger,
         )
         try:
-            dataset, ds_meta, created_fms = local_service.create_local_dataset(request.form, current_user)
+            dataset, ds_meta, created_fms, ingest_result = local_service.create_local_dataset(
+                request.form, current_user
+            )
         except Exception as exc:
             return jsonify({"error": f"Error creating dataset: {str(exc)}"}), 400
 
-        # 2. Draft -> stop here
+        def _serialize_paths(obj):
+            if isinstance(obj, dict):
+                return {k: _serialize_paths(v) for k, v in obj.items()}
+            if isinstance(obj, list):
+                return [_serialize_paths(v) for v in obj]
+            if hasattr(obj, "__fspath__"):
+                return str(obj)
+            return obj
+
+        ingest_summary = _serialize_paths(ingest_result.to_dict())
+
         if dataset_type == "draft":
             shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
             return (
@@ -152,17 +164,18 @@ def create_dataset():
                     {
                         "message": "Dataset created locally (draft).",
                         "dataset_id": dataset.id,
+                        **ingest_summary,
                     }
                 ),
                 200,
             )
 
-        # 3. Zenodo
         if dataset_type in {"zenodo", "zenodo_anonymous"}:
             zenodo_service_facade = ZenodoDatasetService(zenodo_service, dataset_service, logger)
             try:
                 doi = zenodo_service_facade.upload_to_zenodo(dataset, ds_meta, dataset_type, current_user)
             except Exception as exc:
+                shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
                 return (
                     jsonify(
                         {
@@ -170,12 +183,12 @@ def create_dataset():
                                 f"Dataset created locally (ID: {dataset.id}), " f"but Zenodo upload failed: {exc}"
                             ),
                             "dataset_id": dataset.id,
+                            **ingest_summary,
                         }
                     ),
                     200,
                 )
 
-            # 4. Indexing
             indexing_service = IndexingService(index_dataset, index_hubfile, logger)
             try:
                 dataset = dataset_service.get_by_id(dataset.id)  # refreshed after Zenodo
@@ -183,12 +196,14 @@ def create_dataset():
             except Exception as exc:
                 logger.warning(f"[UPLOAD] Dataset {dataset.id} created and uploaded, but indexing failed: {exc}")
 
+            shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
             return (
                 jsonify(
                     {
                         "message": "Dataset created and uploaded to Zenodo.",
                         "dataset_id": dataset.id,
                         "doi": doi,
+                        **ingest_summary,
                     }
                 ),
                 200,
@@ -331,10 +346,18 @@ def new_dataset_version(dataset_id):
         abort(403)
     try:
         new_dataset = dataset_service.create_new_version(
-            dataset, request.files.get("file"), current_user, zenodo_service=zenodo_service
+            dataset,
+            request.files.get("file"),
+            current_user,
+            zenodo_service=zenodo_service,
+            title=request.form.get("title"),
+            description=request.form.get("description"),
         )
         indexing_service = IndexingService(index_dataset, index_hubfile, logger)
-        indexing_service.index_dataset_and_hubfiles(new_dataset, new_dataset.feature_models)
+        domain_items = (
+            new_dataset.domain_items() if hasattr(new_dataset, "domain_items") else new_dataset.feature_models
+        )
+        indexing_service.index_dataset_and_hubfiles(new_dataset, domain_items)
     except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
         return jsonify({"message": str(exc)}), 400
     except Exception as exc:  # noqa: BLE001 - surface Zenodo/versioning failures to the client
@@ -748,7 +771,11 @@ def subdomain_index(doi):
         return resp
 
     # HTML fallback (default for browsers and crawlers)
-    hubfiles = [file for fm in dataset.feature_models for file in fm.hubfiles]
+    hubfiles = (
+        dataset.files()
+        if isinstance(dataset, DataSet) and hasattr(dataset, "files")
+        else [file for fm in dataset.feature_models for file in fm.hubfiles]
+    )
     selected_file = hubfiles[0] if hubfiles else None
 
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
@@ -765,7 +792,7 @@ def subdomain_index(doi):
         "landing_url": f"{host_url.rstrip('/')}/doi/{meta.dataset_doi or ''}/",
         "doi_url": (f"https://doi.org/{meta.dataset_doi}" if meta.dataset_doi else None),
         "license_url": fair_metadata.CC_BY_40,
-        "zenodo_url": (f"https://zenodo.org/record/{meta.deposition_id}" if meta.deposition_id else None),
+        "zenodo_url": zenodo_record_url(meta.deposition_id),
     }
 
     resp = make_response(
@@ -802,12 +829,14 @@ def doi_file_raw(doi, filename):
     dataset = ds_meta_data.dataset
 
     selected_file = None
-    for fm in dataset.feature_models:
-        for hf in fm.hubfiles:
-            if filename in (hf.relative_path, hf.name):
-                selected_file = hf
-                break
-        if selected_file:
+    all_files = (
+        dataset.files()
+        if isinstance(dataset, DataSet) and hasattr(dataset, "files")
+        else [hf for fm in dataset.feature_models for hf in fm.hubfiles]
+    )
+    for hf in all_files:
+        if filename in (hf.relative_path, hf.name):
+            selected_file = hf
             break
 
     if not selected_file:
@@ -834,7 +863,11 @@ def get_unsynchronized_dataset(dataset_id):
     if not dataset:
         abort(404)
 
-    hubfiles = [file for fm in dataset.feature_models for file in fm.hubfiles]
+    hubfiles = (
+        dataset.files()
+        if isinstance(dataset, DataSet) and hasattr(dataset, "files")
+        else [file for fm in dataset.feature_models for file in fm.hubfiles]
+    )
     selected_file = hubfiles[0] if hubfiles else None
 
     return render_template(
@@ -889,7 +922,8 @@ def sync_dataset(dataset_id):
     indexing_service = IndexingService(index_dataset, index_hubfile, logger)
     try:
         dataset = dataset_service.get_by_id(dataset.id)
-        indexing_service.index_dataset_and_hubfiles(dataset, dataset.feature_models)
+        domain_items = dataset.domain_items() if hasattr(dataset, "domain_items") else dataset.feature_models
+        indexing_service.index_dataset_and_hubfiles(dataset, domain_items)
     except Exception as exc:
         logger.warning(f"[SYNC] Dataset {dataset.id} uploaded, but indexing failed: {exc}")
 

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
+from app.features.dataset.zenodo_links import zenodo_record_url
+
 CC_BY_40 = "https://creativecommons.org/licenses/by/4.0/"
 CC_BY_40_NAME = "Creative Commons Attribution 4.0 International"
 UVL_SPEC = "https://universal-variability-language.github.io/"
@@ -35,7 +37,7 @@ def _doi_url(doi):
 
 
 def _zenodo_url(deposition_id):
-    return f"https://zenodo.org/record/{deposition_id}" if deposition_id else None
+    return zenodo_record_url(deposition_id)
 
 
 def _keywords(dataset):
@@ -56,15 +58,19 @@ def _distributions(dataset, host_url):
     base = host_url.rstrip("/")
     doi = dataset.ds_meta_data.dataset_doi or ""
     out = []
-    for fm in dataset.feature_models:
-        for f in fm.hubfiles:
-            out.append(
-                {
-                    "name": f.name,
-                    "url": f"{base}/doi/{doi}/files/raw/{quote(f.name, safe='')}",
-                    "size": int(f.size) if f.size is not None else 0,
-                }
-            )
+    files = (
+        dataset.files()
+        if hasattr(dataset, "files") and callable(dataset.files)
+        else [f for fm in dataset.feature_models for f in fm.hubfiles]
+    )
+    for f in files:
+        out.append(
+            {
+                "name": f.name,
+                "url": f"{base}/doi/{doi}/files/raw/{quote(f.name, safe='')}",
+                "size": int(f.size) if f.size is not None else 0,
+            }
+        )
     return out
 
 

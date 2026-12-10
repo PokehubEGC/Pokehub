@@ -32,7 +32,7 @@ def test_create_from_uvl_files_creates_one_model_per_uvl(test_app, tmp_path):
     create.assert_called_once_with(commit=False, dataset_id=2)
 
 
-def test_create_from_uvl_files_records_the_folder_of_each_file(test_app, clean_database, tmp_path):
+def test_create_from_uvl_files_records_the_folder_of_each_file(test_app, clean_database, tmp_path, monkeypatch):
     import os
     import shutil
 
@@ -40,6 +40,8 @@ def test_create_from_uvl_files_records_the_folder_of_each_file(test_app, clean_d
     from app.features.dataset.models import PublicationType
     from app.features.dataset.repositories import DataSetRepository, DSMetaDataRepository
     from app.features.hubfile.models import Hubfile
+
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
 
     user = UserRepository().create(email="fmfolders@example.com", password="pw-123456")
     meta = DSMetaDataRepository().create(title="t", description="d", publication_type=PublicationType.BOOK)
@@ -50,19 +52,13 @@ def test_create_from_uvl_files_records_the_folder_of_each_file(test_app, clean_d
     (stage / "root.uvl").write_text("features\n    Root")
     (stage / "subsystems" / "auth" / "login.uvl").write_text("features\n    Login")
 
-    storage_dir = os.path.join(os.getenv("WORKING_DIR", ""), "uploads", f"user_{user.id}", f"dataset_{dataset.id}")
-    try:
-        with patch("app.features.featuremodel.services.shutil.move", side_effect=shutil.copy2):
-            models = FeatureModelService().create_from_uvl_files(dataset, base_dir=str(stage))
+    with patch("app.features.featuremodel.services.shutil.move", side_effect=shutil.copy2):
+        models = FeatureModelService().create_from_uvl_files(dataset, base_dir=str(stage))
 
-        assert len(models) == 2
-        by_dir = {hf.directory_path: hf for hf in Hubfile.query.all()}
-        assert set(by_dir) == {"", "subsystems/auth"}
-        assert by_dir["subsystems/auth"].name == "login.uvl"
-        assert by_dir["subsystems/auth"].relative_path == "subsystems/auth/login.uvl"
-        assert (
-            by_dir["subsystems/auth"].get_full_path().endswith(os.path.join("uvl", "subsystems", "auth", "login.uvl"))
-        )
-        assert os.path.isfile(by_dir["subsystems/auth"].get_full_path())
-    finally:
-        shutil.rmtree(storage_dir, ignore_errors=True)
+    assert len(models) == 2
+    by_dir = {hf.directory_path: hf for hf in Hubfile.query.all()}
+    assert set(by_dir) == {"", "subsystems/auth"}
+    assert by_dir["subsystems/auth"].name == "login.uvl"
+    assert by_dir["subsystems/auth"].relative_path == "subsystems/auth/login.uvl"
+    assert by_dir["subsystems/auth"].get_full_path().endswith(os.path.join("uvl", "subsystems", "auth", "login.uvl"))
+    assert os.path.isfile(by_dir["subsystems/auth"].get_full_path())

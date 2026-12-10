@@ -1,0 +1,35 @@
+{
+  "tags": {
+    "reglamento": "VGC 2024 Reg F",
+    "generacion": 9,
+    "monotype": false,
+    "modalidad": "Dobles"
+  },
+  "equipo": [
+    {
+      "nombre": "Rillaboom",
+      "mote": "GrookeyPro",
+      "tipo1": "Planta",
+      "tipo2": null,
+      "genero": true,
+      "naturaleza": "Firme",
+      "habilidad": "Herbogénesis",
+      "nivel": 50,
+      "movimientos": [
+        "Fitoimpulso",
+        "Sorpresa",
+        "Mazazo",
+        "Ida y Vuelta"
+      ],
+      "objeto": "Chaleco Asalto",
+      "tera-type": "Fuego",
+      "shiny": false,
+      "vida": 207,
+      "ataque": 194,
+      "ataque_esp": 72,
+      "defensa": 111,
+      "defensa_esp": 91,
+      "velocidad": 106
+    }
+  ]
+}

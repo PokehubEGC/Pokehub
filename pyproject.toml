@@ -107,6 +107,7 @@ dependencies = [
     "Pygments==2.20.0",
     "PyMySQL==1.1.1",
     "pyOpenSSL==26.4.0",
+    "pyotp==2.9.0",
     "pyparsing==3.3.2",
     "PySocks==1.7.1",
     "pytest==9.0.3",
@@ -185,6 +186,7 @@ features = [
     "hubfile",
     "mail",
     "orcid",
+    "pokehub",
     "profile",
     "public",
     "rating",
@@ -194,7 +196,7 @@ features = [
     "webhook",
     "zenodo",
 ]
-features_dev = []
+features_dev = ["fakenodo"]
 features_prod = []
 
 # --------------------

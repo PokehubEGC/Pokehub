@@ -1,89 +1,113 @@
 <div align="center">
 
-  <!-- CI Workflows -->
-  <a href="">[![Pytest Testing Suite](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_pytest.yml/badge.svg?branch=main)](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_pytest.yml)</a>
-  <a href="">[![Commits Syntax Checker](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_commits.yml/badge.svg?branch=main)](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_commits.yml)</a>
-  <a href="">[![Lint](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_lint.yml/badge.svg?branch=main)](https://github.com/diverso-lab/uvlhub/actions/workflows/CI_lint.yml)</a>
+  <!-- Workflows de CI -->
+  <a href="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_pytest.yml">
+    <img src="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_pytest.yml/badge.svg?branch=main" alt="Batería de pruebas de Pytest">
+  </a>
+  <a href="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_lint.yml">
+    <img src="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_lint.yml/badge.svg?branch=main" alt="Análisis estático del código">
+  </a>
+  <a href="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_commits.yml">
+    <img src="https://github.com/PokehubEGC/Pokehub/actions/workflows/CI_commits.yml/badge.svg?branch=main" alt="Verificador de la sintaxis de los commits">
+  </a>
+
+  <!-- Codacy -->
+  <a href="https://app.codacy.com/gh/PokehubEGC/Pokehub/dashboard">
+    <img src="https://app.codacy.com/project/badge/Grade/d760ddcf67744a53bb929ec6c4c52b33" alt="Calidad del código en Codacy">
+  </a>
+  <a href="https://app.codacy.com/gh/PokehubEGC/Pokehub/dashboard">
+    <img src="https://app.codacy.com/project/badge/Coverage/d760ddcf67744a53bb929ec6c4c52b33" alt="Cobertura del código en Codacy">
+  </a>
 
 </div>
 
-<div style="text-align: center; margin-top: 10px">
-  <img src="https://www.uvlhub.io/static/media/logos/default.svg" alt="Logo">
-</div>
+<p align="center">
+  <img src="app/static/media/logos/pokehub_logo.png" alt="Logotipo de Pokéhub" width="400">
+</p>
 
-# uvlhub
+# Pokéhub
 
-**uvlhub** is a repository of feature models in **UVL** (Universal Variability Language) format, integrated with Zenodo and flamapy, and developed following Open Science principles by DiversoLab.
+**Pokéhub** es una plataforma web de código abierto para almacenar,
+gestionar, explorar y compartir conjuntos de datos de equipos Pokémon
+en formato **JSON** y modelos de características en formato **UVL**
+(Universal Variability Language, lenguaje universal de variabilidad).
 
-This version of the product is **built on top of [`splent_framework`](https://pypi.org/project/splent-framework/)**, installed as a pip dependency (pinned in `pyproject.toml`; its code does **not** live in this repository). The framework provides the common infrastructure — base blueprints, services, repositories, seeders, configuration and database management — so the product repository focuses on uvlhub's own logic.
+Desarrollado a partir de [UVLHub](https://github.com/diverso-lab/uvlhub),
+Pokéhub amplía su funcionalidad original con soporte específico para
+los equipos Pokémon, que incluye la validación de la estructura de los
+archivos JSON, la gestión de conjuntos de datos y la visualización de
+equipos, manteniendo sus capacidades de modelado de características.
 
-The code lives as a Flask application under `app/`, organized into self-contained **features**, and ships with **rosemary**, the project's CLI.
+La plataforma se integra con **Zenodo** para la publicación de conjuntos
+de datos y la asignación de DOI, con **GitHub** para la integración con
+repositorios y con **FlamaPy** para el análisis de modelos de
+características. También permite la búsqueda de conjuntos de datos,
+el control de versiones, las valoraciones de la comunidad y la generación
+de modelos de características.
+
+Pokéhub está desarrollado sobre
+[`splent_framework`](https://pypi.org/project/splent-framework/) como una
+aplicación modular de Flask, organizada en módulos funcionales autónomos
+bajo `app/`, e incluye **rosemary**, la interfaz de línea de comandos
+(CLI) del proyecto.
 
 ---
 
-## Documentation notice
+## Inicio rápido
 
-> **`docs.uvlhub.io` is outdated.** It no longer reflects the current architecture built on `splent_framework`.
->
-> The up-to-date documentation lives in this repository's [`docs/`](docs/) folder.
-
----
-
-## Quickstart
-
-Three steps to spin up the full development environment with Docker:
+Tres pasos para poner en marcha el entorno de desarrollo completo con Docker:
 
 ```bash
-# 1. Clone the repository
+# 1. Clonar el repositorio
 git clone <repo-url> uvlhub
 cd uvlhub
 
-# 2. Create the environment file from the template
+# 2. Crear el archivo de entorno a partir de la plantilla
 cp .env.docker.example .env
 
-# 3. Build and start the services
+# 3. Construir las imágenes e iniciar los servicios
 docker compose -f docker/docker-compose.dev.yml up -d --build
 ```
 
-Once the containers are up, open:
+Una vez iniciados los contenedores, accede a:
 
 ```
 http://localhost
 ```
 
-(nginx listens on port `:80` and proxies to `web:5000`.)
+(nginx escucha en el puerto `:80` y actúa como proxy hacia `web:5000`.)
 
-> The first build takes a while (heavy wheels such as `python-sat`, `dd` and `gevent` are compiled); thanks to the BuildKit pip cache mount, subsequent builds are fast.
+> La primera compilación tarda un tiempo (se compilan paquetes wheel pesados como `python-sat`, `dd` y `gevent`); gracias al montaje de la caché de pip mediante BuildKit, las compilaciones posteriores son rápidas.
 
 ---
 
-## Stack
+## Tecnologías
 
-| Layer | Technology |
+| Capa | Tecnología |
 |------|------------|
 | Web | **Flask 3.1** |
 | ORM | **SQLAlchemy 2.0** + Flask-Migrate |
-| Database | **MariaDB** |
-| Queues & sessions | **Redis** + **RQ** |
-| Search | **Elasticsearch** |
-| Frontend | **Webpack** (per-feature assets) |
-| Common infrastructure | **splent_framework** |
+| Base de datos | **MariaDB** |
+| Colas y sesiones | **Redis** + **RQ** |
+| Búsqueda | **Elasticsearch** |
+| Frontend | **Webpack** (recursos específicos de cada módulo funcional) |
+| Infraestructura común | **splent_framework** |
 
-Other development-environment services: **MailHog** (UI `:8025`, SMTP `:1025`) and a **Selenium Grid** (hub `:4444` + Chrome + Firefox) for end-to-end tests.
+Otros servicios del entorno de desarrollo: **MailHog** (interfaz de usuario `:8025`, SMTP `:1025`) y una **Selenium Grid** (hub `:4444` + Chrome + Firefox) para las pruebas de extremo a extremo (E2E).
 
-Key requirements: **Python 3.13**. All dependencies are pinned in `pyproject.toml` (`[project.dependencies]`) and installed with `pip install .`. The **rosemary** CLI is a separate package installed with `pip install -e ./rosemary`.
+Requisito principal: **Python 3.13**. Las versiones de todas las dependencias están fijadas en `pyproject.toml` (`[project.dependencies]`) y estas se instalan mediante `pip install .`. La CLI **rosemary** es un paquete independiente que se instala mediante `pip install -e ./rosemary`.
 
 ---
 
-## Documentation
+## Documentación
 
-All project documentation lives in [`docs/`](docs/):
+Toda la documentación del proyecto se encuentra en [`docs/`](docs/):
 
-| Document | Contents |
+| Documento | Contenido |
 |-----------|-----------|
-| [getting-started.md](docs/getting-started.md) | Setting up the environment and first steps. |
-| [architecture.md](docs/architecture.md) | Product architecture on `splent_framework`: `create_app`, configuration and feature loading. |
-| [features.md](docs/features.md) | Anatomy of a feature and the catalog of included features. |
-| [rosemary.md](docs/rosemary.md) | Reference for the `rosemary` CLI and its commands. |
-| [testing.md](docs/testing.md) | The splent testing pyramid and how to run the tests. |
-| [deployment.md](docs/deployment.md) | Production deployment with Docker and CD. |
+| [getting-started.md](docs/getting-started.md) | Configuración del entorno y primeros pasos. |
+| [architecture.md](docs/architecture.md) | Arquitectura del producto basada en `splent_framework`: `create_app`, configuración y carga de módulos funcionales. |
+| [features.md](docs/features.md) | Estructura de un módulo funcional y catálogo de los módulos incluidos. |
+| [rosemary.md](docs/rosemary.md) | Referencia de la CLI `rosemary` y sus comandos. |
+| [testing.md](docs/testing.md) | Pirámide de pruebas de splent y procedimiento para ejecutar los tests. |
+| [deployment.md](docs/deployment.md) | Despliegue en producción con Docker y CD. |

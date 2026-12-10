@@ -66,6 +66,19 @@ def block_outbound_http(request):
         yield
 
 
+@pytest.fixture(autouse=True)
+def isolate_working_dir(request, tmp_path, monkeypatch):
+    """Point WORKING_DIR to a temporary directory for non-e2e/non-load tests.
+
+    Prevents unit, service, and integration tests from writing into or deleting
+    real seeded files under the workspace's ``uploads/`` directory (e.g.
+    ``uploads/user_1/dataset_1``).
+    """
+    if request.node.get_closest_marker("e2e") or request.node.get_closest_marker("load"):
+        return
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+
+
 @pytest.fixture(scope="session")
 def test_app():
     """Create and configure a new app instance for each test session."""

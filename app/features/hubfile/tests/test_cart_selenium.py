@@ -44,6 +44,9 @@ def test_download_models_from_dataset_and_explore(tmp_path):
             button = EC.element_to_be_clickable(explore_button)(browser)
             if not button:
                 return False
+            # Centre the button first: after the previous toggle it can sit right
+            # under the fixed header, which would receive the click instead.
+            browser.execute_script("arguments[0].scrollIntoView({block: 'center'});", button)
             button.click()
             return True
 
