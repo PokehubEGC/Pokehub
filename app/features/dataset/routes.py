@@ -49,6 +49,7 @@ from app.features.dataset.services import (
     DSViewRecordService,
     LocalDatasetService,
 )
+from app.features.dataset.zenodo_links import zenodo_record_url
 from app.features.elasticsearch.services import IndexingService
 from app.features.elasticsearch.utils import index_dataset, index_hubfile
 from app.features.featuremodel.services import FeatureModelService
@@ -345,7 +346,12 @@ def new_dataset_version(dataset_id):
         abort(403)
     try:
         new_dataset = dataset_service.create_new_version(
-            dataset, request.files.get("file"), current_user, zenodo_service=zenodo_service
+            dataset,
+            request.files.get("file"),
+            current_user,
+            zenodo_service=zenodo_service,
+            title=request.form.get("title"),
+            description=request.form.get("description"),
         )
         indexing_service = IndexingService(index_dataset, index_hubfile, logger)
         domain_items = (
@@ -786,7 +792,7 @@ def subdomain_index(doi):
         "landing_url": f"{host_url.rstrip('/')}/doi/{meta.dataset_doi or ''}/",
         "doi_url": (f"https://doi.org/{meta.dataset_doi}" if meta.dataset_doi else None),
         "license_url": fair_metadata.CC_BY_40,
-        "zenodo_url": (f"https://zenodo.org/record/{meta.deposition_id}" if meta.deposition_id else None),
+        "zenodo_url": zenodo_record_url(meta.deposition_id),
     }
 
     resp = make_response(

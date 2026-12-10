@@ -625,9 +625,10 @@ class DataSetService(BaseService):
             hubfile_created.send(hubfile, hubfile_id=hubfile.id, path=dest_path)
         return hubfile
 
-    def create_new_version(self, dataset: DataSet, file_storage, current_user, zenodo_service):
+    def create_new_version(
+        self, dataset: DataSet, file_storage, current_user, zenodo_service, title=None, description=None
+    ):
         """Publish a new version of a published dataset with a replaced file.
-
         Uses Zenodo's newversion action so the new version gets its own DOI within
         the same concept lineage, and records a new local dataset linked to the
         previous one via dataset_origin_id. Drafts are replaced in place instead.
@@ -652,7 +653,7 @@ class DataSetService(BaseService):
         # permanent public DOI that nobody can withdraw, so once it has been
         # called the clone is the only local trace of a real Zenodo record and
         # deleting it would strand that record forever.
-        new_dataset = self._clone_as_new_version(dataset, current_user)
+        new_dataset = self._clone_as_new_version(dataset, current_user, title=title, description=description)
         published = False
         new_deposition_id = None
         try:
@@ -1202,16 +1203,13 @@ class DataSetService(BaseService):
             except OSError as exc:  # noqa: PERF203 - best effort, the original error matters more
                 logger.error("[TRANSFER] Could not restore %s after a failed transfer: %s", source_dir, exc)
 
-    def _clone_as_new_version(self, source: DataSet, current_user) -> DataSet:
+    def _clone_as_new_version(self, source: DataSet, current_user, title=None, description=None) -> DataSet:
         src = source.ds_meta_data
-        # dataset_concept_doi is deliberately not copied. Zenodo decides which
-        # concept a deposition belongs to, and it has not been asked yet; the
-        # value is written after publication from the deposition the clone
-        # actually got. Copying it up front would leave a wrong, permanent
-        # concept DOI behind on any clone that ends up in its own deposition.
+        clean_title = title.strip() if title and title.strip() else src.title
+        clean_description = description.strip() if description and description.strip() else src.description
         new_meta = DSMetaDataService().create(
-            title=src.title,
-            description=src.description,
+            title=clean_title,
+            description=clean_description,
             publication_type=src.publication_type,
             publication_doi=src.publication_doi,
             api_publisher_user_id=src.api_publisher_user_id,
@@ -1222,7 +1220,10 @@ class DataSetService(BaseService):
         author_service = AuthorService()
         for author in src.authors:
             author_service.create(
-                ds_meta_data_id=new_meta.id, name=author.name, affiliation=author.affiliation, orcid=author.orcid
+                ds_meta_data_id=new_meta.id,
+                name=author.name,
+                affiliation=author.affiliation,
+                orcid=author.orcid,
             )
         cls = type(source) if isinstance(source, DataSet) else DataSet
         clone = cls(

@@ -57,7 +57,8 @@
     }
 </style>
 
-<div class="stepper stepper-pills stepper-column d-flex flex-column flex-xl-row flex-row-fluid gap-10" id="stepper_upload_dataset">
+<div class="stepper stepper-pills stepper-column d-flex flex-column flex-xl-row flex-row-fluid gap-10"
+    id="stepper_upload_dataset">
     <!--begin::Aside-->
     <div class="card d-flex justify-content-center justify-content-xl-start flex-row-auto w-100 w-xl-300px w-xxl-400px">
         <!--begin::Wrapper-->
@@ -91,7 +92,8 @@
                 </div>
                 <!--end::Step 1-->
                 <!--begin::Step 2-->
-                <div class="stepper-item" data-kt-stepper-element="nav" {% if is_edit %}style="display:none"{% endif %}>
+                <div class="stepper-item" data-kt-stepper-element="nav" {% if is_edit %}style="display:none" {% endif
+                    %}>
                     <!--begin::Wrapper-->
                     <div class="stepper-wrapper">
                         <!--begin::Icon-->
@@ -169,7 +171,8 @@
                         <!--end::Icon-->
                         <!--begin::Label-->
                         <div class="stepper-label">
-                            <h3 class="stepper-title">{% if is_edit %}Save dataset{% else %}Upload dataset{% endif %}</h3>
+                            <h3 class="stepper-title">{% if is_edit %}Save dataset{% else %}Upload dataset{% endif %}
+                            </h3>
                         </div>
                         <!--end::Label-->
                     </div>
@@ -195,31 +198,35 @@
                     <div class="pb-10 pb-lg-15">
                         <h2 class="fw-bold d-flex align-items-center text-gray-900">Setup dataset type</h2>
                         <div class="text-muted fw-semibold fs-6">
-                            With this option you can control the visibility of your dataset. It is very useful if, for example, your dataset is not complete or your paper is in a double-blind review process.
+                            With this option you can control the visibility of your dataset. It is very useful if, for
+                            example, your dataset is not complete or your paper is in a double-blind review process.
                         </div>
                     </div>
                     <!--end::Heading-->
                     <!--begin::Input group-->
                     <div class="fv-row">
                         {% if dataset %}
-                            {% if dataset.ds_meta_data.dataset_doi %}
-                                {% set current_type = 'zenodo_anonymous' if dataset.ds_meta_data.dataset_anonymous else 'zenodo' %}
-                            {% else %}
-                                {% set current_type = 'draft' %}
-                            {% endif %}
+                        {% if dataset.ds_meta_data.dataset_doi %}
+                        {% set current_type = 'zenodo_anonymous' if dataset.ds_meta_data.dataset_anonymous else 'zenodo'
+                        %}
                         {% else %}
-                            {% set current_type = 'zenodo' %}
+                        {% set current_type = 'draft' %}
+                        {% endif %}
+                        {% else %}
+                        {% set current_type = 'zenodo' %}
                         {% endif %}
                         {% for type_val, type_label, icon in [
-                            ('zenodo', 'Permanent upload to Zenodo', 'ki-check-circle'),
-                            ('zenodo_anonymous', 'Permanent (anonymous) upload to Zenodo', 'ki-eye-slash'),
-                            ('draft', 'Draft', 'ki-pencil')
+                        ('zenodo', 'Permanent upload to Zenodo', 'ki-check-circle'),
+                        ('zenodo_anonymous', 'Permanent (anonymous) upload to Zenodo', 'ki-eye-slash'),
+                        ('draft', 'Draft', 'ki-pencil')
                         ] %}
                         <div class="col-lg-12">
-                            <input type="radio" class="btn-check" name="dataset_type" value="{{ type_val }}" id="{{ type_val }}"
-                                {% if current_type == type_val %}checked
-                                {% elif loop.first and current_type not in ['zenodo', 'zenodo_anonymous', 'draft'] %}checked{% endif %} />
-                            <label class="btn btn-outline btn-outline-dashed btn-active-light-primary p-7 d-flex align-items-center mb-10" for="{{ type_val }}">
+                            <input type="radio" class="btn-check" name="dataset_type" value="{{ type_val }}"
+                                id="{{ type_val }}" {% if current_type==type_val %}checked {% elif loop.first and
+                                current_type not in ['zenodo', 'zenodo_anonymous' , 'draft' ] %}checked{% endif %} />
+                            <label
+                                class="btn btn-outline btn-outline-dashed btn-active-light-primary p-7 d-flex align-items-center mb-10"
+                                for="{{ type_val }}">
                                 <i class="ki-duotone {{ icon }} fs-3x me-5">
                                     <span class="path1"></span>
                                     <span class="path2"></span>
@@ -238,20 +245,26 @@
             </div>
 
             {# â”€â”€ STEP 2 â€” Upload files â”€â”€ #}
-            <div data-kt-stepper-element="content" {% if is_edit %}style="display:none"{% endif %}>
+            <div data-kt-stepper-element="content" {% if is_edit %}style="display:none" {% endif %}>
                 <div class="w-100">
                     <!--begin::Heading-->
                     <div class="pb-10 pb-lg-15">
                         <!--begin::Title-->
-                        <h2 class="fw-bold text-gray-900">{{ upload_step_title | default('Upload UVL files', true) }}</h2>
+                        <h2 class="fw-bold text-gray-900">{{ upload_step_title | default('Upload UVL files', true) }}
+                        </h2>
                     </div>
 
                     <div class="mb-0 fv-row">
 
                         <form class="form" action="#" method="post">
-                            <input type="hidden" name="dataset_kind" value="{{ dataset_kind | default('uvl', true) }}" />
+                            <input type="hidden" name="dataset_kind"
+                                value="{{ dataset_kind | default('uvl', true) }}" />
                             <!--begin::Dropzone-->
-                            <div class="dropzone dropzone-queue uvl-dropzone-area mb-3" id="uvl_dropzone" data-accepted-files="{{ accepted_files | default('.uvl,.json,.zip', true) }}" data-dataset-kind="{{ dataset_kind | default('uvl', true) }}" data-file-label="{{ upload_file_label | default('UVL file', true) }}" data-file-ext="{{ upload_file_ext | default('.uvl', true) }}">
+                            <div class="dropzone dropzone-queue uvl-dropzone-area mb-3" id="uvl_dropzone"
+                                data-accepted-files="{{ accepted_files | default('.uvl,.json,.zip', true) }}"
+                                data-dataset-kind="{{ dataset_kind | default('uvl', true) }}"
+                                data-file-label="{{ upload_file_label | default('UVL file', true) }}"
+                                data-file-ext="{{ upload_file_ext | default('.uvl', true) }}">
                                 <!--begin::Visual Drop Area-->
                                 <div class="text-center">
                                     <div class="uvl-dropzone-icon mb-3">
@@ -261,13 +274,16 @@
                                         Drag &amp; drop your files or ZIP archives here
                                     </div>
                                     <span class="text-muted small d-block mb-4">
-                                        {{ upload_step_hint | default('Attach .uvl or .json files, or a .zip containing folders â€” the folder structure inside the zip is kept in your dataset.', true) }}
+                                        {{ upload_step_hint | default('Attach .uvl or .json files, or a .zip containing
+                                        folders â€” the folder structure inside the zip is kept in your dataset.', true)
+                                        }}
                                     </span>
 
                                     <!--begin::Controls-->
                                     <div class="dropzone-panel d-flex justify-content-center gap-2 mb-0">
                                         <a class="dropzone-select btn btn-sm btn-primary">Attach files</a>
-                                        <a id="clear-all-btn" href="javascript:void(0)" class="btn btn-sm btn-danger">Clear all</a>
+                                        <a id="clear-all-btn" href="javascript:void(0)"
+                                            class="btn btn-sm btn-danger">Clear all</a>
                                     </div>
                                     <!--end::Controls-->
                                 </div>
@@ -283,7 +299,8 @@
                                         </div>
                                         <!--begin::Toolbar-->
                                         <div class="dropzone-toolbar">
-                                            <span class="dropzone-delete" data-dz-remove><i class="bi bi-x fs-1"></i></span>
+                                            <span class="dropzone-delete" data-dz-remove><i
+                                                    class="bi bi-x fs-1"></i></span>
                                         </div>
                                     </div>
                                 </div>
@@ -297,29 +314,31 @@
                             <h4 class="fw-bold mb-3">Or, upload from GitHub</h4>
                             <div class="fv-row mb-3">
                                 <label class="form-label required">Repository URL</label>
-                                <input type="text" id="github_repo_url" class="form-control" 
+                                <input type="text" id="github_repo_url" class="form-control"
                                     placeholder="https://github.com/username/repo" />
                             </div>
                             <div class="row mb-3">
                                 <div class="col-md-6">
                                     <label class="form-label">Branch</label>
-                                    <input type="text" id="github_branch" class="form-control" 
-                                        placeholder="main" value="main" />
+                                    <input type="text" id="github_branch" class="form-control" placeholder="main"
+                                        value="main" />
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Folder path <span class="text-muted fw-normal">(optional)</span></label>
+                                    <label class="form-label">Folder path <span
+                                            class="text-muted fw-normal">(optional)</span></label>
                                     <input type="text" id="github_path" class="form-control"
                                         placeholder="{{ github_path_placeholder | default('models/ (leave empty for entire repo)', true) }}" />
                                 </div>
                             </div>
-                            
+
                             <!-- File/Folder selection area -->
                             <div id="github_file_list_container" class="mb-3" style="display: none;">
                                 <label class="form-label fw-bold">Select files to download:</label>
-                                <div id="github_file_list" class="border rounded p-3" style="max-height: 300px; overflow-y: auto;">
+                                <div id="github_file_list" class="border rounded p-3"
+                                    style="max-height: 300px; overflow-y: auto;">
                                 </div>
                             </div>
-                            
+
                             <button type="button" id="github_upload_btn" class="btn btn-sm btn-primary">
                                 Import from GitHub
                             </button>
@@ -343,13 +362,15 @@
 
                     <div class="fv-row mb-10">
                         <label class="form-label required">Title</label>
-                        <input type="text" name="title" class="form-control mb-2" value="{{ dataset.ds_meta_data.title if dataset else '' }}">
+                        <input type="text" name="title" class="form-control mb-2"
+                            value="{{ dataset.ds_meta_data.title if dataset else '' }}">
                     </div>
 
                     <div class="fv-row mb-10">
                         <label class="form-label required">Description</label>
                         <div data-bs-theme="light">
-                            <textarea name="description" id="dataset_editor">{{ dataset.ds_meta_data.description if dataset else '' }}</textarea>
+                            <textarea name="description"
+                                id="dataset_editor">{{ dataset.ds_meta_data.description if dataset else '' }}</textarea>
                         </div>
                     </div>
 
@@ -358,20 +379,24 @@
                         <select name="publication_type" class="form-select" data-control="select2">
                             <option></option>
                             {% for value, label in form.publication_type.choices %}
-                                <option value="{{ value }}" {% if dataset and dataset.ds_meta_data.publication_type and dataset.ds_meta_data.publication_type.value == value %}selected{% endif %}>{{ label }}</option>
+                            <option value="{{ value }}" {% if dataset and dataset.ds_meta_data.publication_type and
+                                dataset.ds_meta_data.publication_type.value==value %}selected{% endif %}>{{ label }}
+                            </option>
                             {% endfor %}
                         </select>
-                        
+
                     </div>
 
                     <div class="fv-row mb-10">
                         <label class="form-label d-flex align-items-center gap-2">Publication DOI</label>
-                        <input name="publication_doi" class="form-control" value="{{ dataset.ds_meta_data.publication_doi if dataset else '' }}">
+                        <input name="publication_doi" class="form-control"
+                            value="{{ dataset.ds_meta_data.publication_doi if dataset else '' }}">
                     </div>
 
                     <div class="fv-row mb-10">
                         <label class="form-label">Tags</label>
-                        <input name="tags" class="form-control" id="tags" value="{{ dataset.ds_meta_data.tags if dataset else '' }}"/>
+                        <input name="tags" class="form-control" id="tags"
+                            value="{{ dataset.ds_meta_data.tags if dataset else '' }}" />
                     </div>
 
                 </div>
@@ -388,10 +413,12 @@
                     </div>
                     <div class="row draggable-zone" id="authors-container"></div>
                     <div class="mb-0 fv-row">
-                        <button type="button" id="add-author-btn" class="btn btn-lg btn-light-primary me-3">Add author</button>
-                        <button type="button" id="add-myself-btn" class="btn btn-lg btn-light-success me-3">Add myself</button>
+                        <button type="button" id="add-author-btn" class="btn btn-lg btn-light-primary me-3">Add
+                            author</button>
+                        <button type="button" id="add-myself-btn" class="btn btn-lg btn-light-success me-3">Add
+                            myself</button>
                     </div>
-                    
+
 
                 </div>
                 <!--end::Wrapper-->
@@ -402,27 +429,33 @@
                 <!--begin::Wrapper-->
                 <div class="w-100">
                     <div class="pb-8 pb-lg-10">
-                        <h2 class="fw-bold text-gray-900">{% if is_edit %}Save dataset{% else %}Upload dataset{% endif %}</h2>
+                        <h2 class="fw-bold text-gray-900">{% if is_edit %}Save dataset{% else %}Upload dataset{% endif
+                            %}</h2>
                     </div>
                     <div id="summary"></div>
 
                     {# â”€â”€ File management (edit mode, drafts only) â”€â”€ #}
-                    {% set _allowed_ext = dataset.allowed_extension() if dataset and dataset.allowed_extension is defined else '.uvl' %}
-                    {% set _file_label = dataset.file_type_label() if dataset and dataset.file_type_label is defined else 'UVL file' %}
+                    {% set _allowed_ext = dataset.allowed_extension() if dataset and dataset.allowed_extension is
+                    defined else '.uvl' %}
+                    {% set _file_label = dataset.file_type_label() if dataset and dataset.file_type_label is defined
+                    else 'UVL file' %}
                     {% if is_edit and dataset and not dataset.ds_meta_data.dataset_doi %}
                     <div class="separator my-8"></div>
                     <div class="w-100" id="uvl-files-manager">
                         <h3 class="fw-bold text-gray-900 mb-2">{{ _file_label }}s</h3>
-                        <p class="text-muted fs-7 mb-4">Replace a file with a different {{ _allowed_ext }} file. The draft is updated in place.</p>
+                        <p class="text-muted fs-7 mb-4">Replace a file with a different {{ _allowed_ext }} file. The
+                            draft is updated in place.</p>
                         {% for hf in dataset.files() %}
-                            <div class="d-flex align-items-center justify-content-between border border-gray-300 rounded p-3 mb-2">
-                                <span class="fw-semibold text-gray-800"><i class="ki-duotone ki-file fs-2 me-2"></i>{{ hf.name }}</span>
-                                <label class="btn btn-sm btn-light-primary mb-0">
-                                    Replace
-                                    <input type="file" accept="{{ _allowed_ext }}" class="d-none js-replace-uvl"
-                                           data-dataset-id="{{ dataset.id }}" data-hubfile-id="{{ hf.id }}" />
-                                </label>
-                            </div>
+                        <div
+                            class="d-flex align-items-center justify-content-between border border-gray-300 rounded p-3 mb-2">
+                            <span class="fw-semibold text-gray-800"><i class="ki-duotone ki-file fs-2 me-2"></i>{{
+                                hf.name }}</span>
+                            <label class="btn btn-sm btn-light-primary mb-0">
+                                Replace
+                                <input type="file" accept="{{ _allowed_ext }}" class="d-none js-replace-uvl"
+                                    data-dataset-id="{{ dataset.id }}" data-hubfile-id="{{ hf.id }}" />
+                            </label>
+                        </div>
                         {% endfor %}
                         <div id="uvl-replace-msg" class="mt-3 fs-7"></div>
                     </div>
@@ -458,61 +491,58 @@
                     <div class="w-100" id="uvl-version-manager">
                         <h3 class="fw-bold text-gray-900 mb-2">New version</h3>
                         <p class="text-muted fs-7 mb-4">
-                            Published (DOI {{ dataset.ds_meta_data.dataset_doi }}, version {{ dataset.dataset_version }}).
-                            Uploading a new {{ _allowed_ext }} file publishes a new version on Zenodo with its own DOI, linked to this one.
+                            Published (DOI {{ dataset.ds_meta_data.dataset_doi }}, version {{ dataset.dataset_version
+                            }}).
+                            Select a replacement {{ _allowed_ext }} file below, then click <strong>Update
+                                metadata</strong> to publish a new version on Zenodo with its own DOI and updated
+                            metadata, linked to this one.
                         </p>
-                        <label class="btn btn-sm btn-light-primary mb-0">
-                            Upload new version ({{ _allowed_ext }})
+                        <label for="js-new-version" class="btn btn-sm btn-light-primary mb-0">
+                            Select new version ({{ _allowed_ext }})
                             <input type="file" accept="{{ _allowed_ext }}" class="d-none" id="js-new-version"
-                                   data-dataset-id="{{ dataset.id }}" />
+                                data-dataset-id="{{ dataset.id }}" />
                         </label>
                         <div id="uvl-version-msg" class="mt-3 fs-7"></div>
                     </div>
                     <script>
-                        (function () {
-                            var input = document.getElementById('js-new-version');
-                            if (!input) return;
-                            input.addEventListener('change', function () {
-                                var file = this.files[0];
-                                if (!file) return;
-                                var did = this.getAttribute('data-dataset-id');
-                                var msg = document.getElementById('uvl-version-msg');
-                                var fd = new FormData();
-                                fd.append('file', file);
-                                msg.innerHTML = '<span class="text-muted">Publishing a new version on Zenodoâ€¦ this can take a moment.</span>';
-                                fetch('/dataset/' + did + '/new-version', {
-                                    method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' }
-                                })
-                                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-                                    .then(function (res) {
-                                        if (res.ok) {
-                                            msg.innerHTML = '<span class="text-success">âœ“ Version ' + res.j.version + ' published (DOI ' + res.j.doi + '). Opening itâ€¦</span>';
-                                            setTimeout(function () { window.location.href = '/dataset/edit/' + res.j.dataset_id; }, 1300);
-                                        } else {
-                                            msg.innerHTML = '<span class="text-danger">' + (res.j.message || 'Failed to publish new version') + '</span>';
-                                        }
-                                    })
-                                    .catch(function () { msg.innerHTML = '<span class="text-danger">Network error</span>'; });
-                            });
-                        })();
+                        window.pendingNewVersionFile = null;
+                        document.addEventListener('change', function (e) {
+                            if (!e.target || e.target.id !== 'js-new-version') return;
+                            var file = e.target.files[0];
+                            var msg = document.getElementById('uvl-version-msg');
+                            window.pendingNewVersionFile = file || null;
+                            if (msg) {
+                                if (file) {
+                                    var safeName = String(file.name).replace(/[&<>"']/g, function (c) {
+                                        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+                                    });
+                                    msg.innerHTML = '<div class="alert alert-info py-2 px-3 mb-0">Attached file: <strong>' + safeName + '</strong>. Click <strong>Update metadata</strong> to publish the new version.</div>';
+                                } else {
+                                    msg.innerHTML = '';
+                                }
+                            }
+                        });
                     </script>
                     {% endif %}
                 </div>
                 <!--end::Wrapper-->
             </div>
 
-            <div id="upload-error" class="alert alert-danger mt-5 {% if not import_error %}d-none{% endif %}" role="alert">{{ import_error | default('', true) }}</div>
+            <div id="upload-error" class="alert alert-danger mt-5 {% if not import_error %}d-none{% endif %}"
+                role="alert">{{ import_error | default('', true) }}</div>
 
             <div class="d-flex flex-stack pt-10">
                 <div class="mr-2">
-                    <button type="button" class="btn btn-lg btn-light-primary me-3" data-kt-stepper-action="previous">Back</button>
+                    <button type="button" class="btn btn-lg btn-light-primary me-3"
+                        data-kt-stepper-action="previous">Back</button>
                 </div>
                 <div>
                     <button type="button" class="btn btn-lg btn-primary me-3" data-kt-stepper-action="submit">
                         <span class="indicator-label">{% if is_edit %}Update metadata{% else %}Submit{% endif %}</span>
                         <span class="indicator-progress">Please wait...</span>
                     </button>
-                    <button type="button" class="btn btn-lg btn-primary" data-kt-stepper-action="next" id="continue_button">Continue</button>
+                    <button type="button" class="btn btn-lg btn-primary" data-kt-stepper-action="next"
+                        id="continue_button">Continue</button>
                 </div>
             </div>
 
@@ -522,7 +552,7 @@
 
 <script>
     window.isEditMode = {{ 'true' if is_edit else 'false' }};
-    window.initialDropzoneFiles = {{ preloaded_temp_files | default([], true) | tojson }};
+    window.initialDropzoneFiles = {{ preloaded_temp_files | default ([], true) | tojson }};
     window.initialAuthorIndex = {{ dataset.ds_meta_data.authors | length if dataset and dataset.ds_meta_data and dataset.ds_meta_data.authors else 0 }};
 
     /**
@@ -531,10 +561,10 @@
      */
     window.myDropzone = window.myDropzone || {
         files: [],
-        enqueueFile: function() {},
-        removeAllFiles: function() {},
-        on: function() {},
-        removeFile: function() {}
+        enqueueFile: function () { },
+        removeAllFiles: function () { },
+        on: function () { },
+        removeFile: function () { }
     };
 
     {% if is_edit %}
@@ -572,289 +602,292 @@
         var continueBtn = document.querySelector('[data-kt-stepper-action="next"]');
         var previousBtn = document.querySelector('[data-kt-stepper-action="previous"]');
         var errorContainer = document.getElementById('upload-error');
-        var datasetId = {{ dataset.id | tojson if dataset else 'null' }};
-        var editUrl = {{ url_for('dataset.edit_metadata', dataset_id=dataset.id) | tojson if dataset else 'null' }};
-        var existingAuthors = [
-            {% if dataset and dataset.ds_meta_data and dataset.ds_meta_data.authors %}
-                {% for author in dataset.ds_meta_data.authors %}
-                {
-                    name: {{ author.name | tojson }},
-                    affiliation: {{ author.affiliation | default('', true) | tojson }},
-                    orcid: {{ author.orcid | default('', true) | tojson }}
-                }{% if not loop.last %},{% endif %}
-                {% endfor %}
-            {% endif %}
+        var datasetId = {{ dataset.id | tojson if dataset else 'null'
+    }};
+    var editUrl = {{ url_for('dataset.edit_metadata', dataset_id = dataset.id) | tojson if dataset else 'null' }};
+    var existingAuthors = [
+        {% if dataset and dataset.ds_meta_data and dataset.ds_meta_data.authors %}
+    {% for author in dataset.ds_meta_data.authors %}
+    {
+        name: { { author.name | tojson } },
+        affiliation: { { author.affiliation | default ('', true) | tojson } },
+        orcid: { { author.orcid | default ('', true) | tojson } }
+    } {% if not loop.last %}, {% endif %}
+    {% endfor %}
+    {% endif %}
         ];
 
-        function escapeHtml(value) {
-            return String(value || '').replace(/[&<>"']/g, function (char) {
-                return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char];
-            });
-        }
+    function escapeHtml(value) {
+        return String(value || '').replace(/[&<>"']/g, function (char) {
+            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char];
+        });
+    }
 
-        function renderAuthorCard(author, index) {
-            var id = 'existing_' + index;
-            return '' +
-                '<div class="col-lg-12 draggable mb-10" tabindex="0" id="author-' + id + '">' +
-                    '<div class="card card-bordered shadow-sm">' +
-                        '<div class="card-header">' +
-                            '<div class="card-toolbar">' +
-                                '<a href="#" class="btn btn-icon btn-sm btn-hover-light-primary draggable-handle">' +
-                                    '<i class="ki-duotone ki-abstract-14 fs-2x"><span class="path1"></span><span class="path2"></span></i>' +
-                                '</a>' +
-                            '</div>' +
-                            '<div class="card-title">' +
-                                '<button type="button" class="btn btn-sm btn-light-danger remove-author" data-id="' + id + '">Remove author</button>' +
-                            '</div>' +
-                        '</div>' +
-                        '<div class="card-body">' +
-                            '<div class="row mb-3">' +
-                                '<div class="col-md-6">' +
-                                    '<label class="form-label">Name *</label>' +
-                                    '<input type="text" name="authors[' + index + '][name]" class="form-control author-name" value="' + escapeHtml(author.name) + '" required>' +
-                                    '<div class="invalid-feedback"></div>' +
-                                '</div>' +
-                                '<div class="col-md-6">' +
-                                    '<label class="form-label">Affiliation</label>' +
-                                    '<input type="text" name="authors[' + index + '][affiliation]" class="form-control author-affiliation" value="' + escapeHtml(author.affiliation) + '">' +
-                                    '<div class="invalid-feedback"></div>' +
-                                '</div>' +
-                            '</div>' +
-                            '<div class="row mb-3">' +
-                                '<div class="col-md-12">' +
-                                    '<label class="form-label">ORCID</label>' +
-                                    '<input type="text" name="authors[' + index + '][orcid]" class="form-control orcid-input" value="' + escapeHtml(author.orcid) + '">' +
-                                    '<div class="invalid-feedback"></div>' +
-                                '</div>' +
-                            '</div>' +
-                        '</div>' +
-                    '</div>' +
-                '</div>';
-        }
+    function renderAuthorCard(author, index) {
+        var id = 'existing_' + index;
+        return '' +
+            '<div class="col-lg-12 draggable mb-10" tabindex="0" id="author-' + id + '">' +
+            '<div class="card card-bordered shadow-sm">' +
+            '<div class="card-header">' +
+            '<div class="card-toolbar">' +
+            '<a href="#" class="btn btn-icon btn-sm btn-hover-light-primary draggable-handle">' +
+            '<i class="ki-duotone ki-abstract-14 fs-2x"><span class="path1"></span><span class="path2"></span></i>' +
+            '</a>' +
+            '</div>' +
+            '<div class="card-title">' +
+            '<button type="button" class="btn btn-sm btn-light-danger remove-author" data-id="' + id + '">Remove author</button>' +
+            '</div>' +
+            '</div>' +
+            '<div class="card-body">' +
+            '<div class="row mb-3">' +
+            '<div class="col-md-6">' +
+            '<label class="form-label">Name *</label>' +
+            '<input type="text" name="authors[' + index + '][name]" class="form-control author-name" value="' + escapeHtml(author.name) + '" required>' +
+            '<div class="invalid-feedback"></div>' +
+            '</div>' +
+            '<div class="col-md-6">' +
+            '<label class="form-label">Affiliation</label>' +
+            '<input type="text" name="authors[' + index + '][affiliation]" class="form-control author-affiliation" value="' + escapeHtml(author.affiliation) + '">' +
+            '<div class="invalid-feedback"></div>' +
+            '</div>' +
+            '</div>' +
+            '<div class="row mb-3">' +
+            '<div class="col-md-12">' +
+            '<label class="form-label">ORCID</label>' +
+            '<input type="text" name="authors[' + index + '][orcid]" class="form-control orcid-input" value="' + escapeHtml(author.orcid) + '">' +
+            '<div class="invalid-feedback"></div>' +
+            '</div>' +
+            '</div>' +
+            '</div>' +
+            '</div>' +
+            '</div>';
+    }
 
-        function normalizeText(value) {
-            return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
-        }
+    function normalizeText(value) {
+        return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    }
 
-        function normalizeOrcid(value) {
-            return String(value || '').trim().replace(/^https?:\/\/orcid\.org\//i, '').toUpperCase();
-        }
+    function normalizeOrcid(value) {
+        return String(value || '').trim().replace(/^https?:\/\/orcid\.org\//i, '').toUpperCase();
+    }
 
-        function getDuplicateAuthorMessage() {
-            var rows = Array.from(document.querySelectorAll('#authors-container .draggable'));
-            var seenNameOrcid = new Set();
-            var seenOrcid = new Set();
-            var seenNameAffiliation = new Set();
+    function getDuplicateAuthorMessage() {
+        var rows = Array.from(document.querySelectorAll('#authors-container .draggable'));
+        var seenNameOrcid = new Set();
+        var seenOrcid = new Set();
+        var seenNameAffiliation = new Set();
 
-            for (var i = 0; i < rows.length; i++) {
-                var name = normalizeText(rows[i].querySelector('input[name$="[name]"]')?.value);
-                var affiliation = normalizeText(rows[i].querySelector('input[name$="[affiliation]"]')?.value);
-                var orcid = normalizeOrcid(rows[i].querySelector('input[name$="[orcid]"]')?.value);
-                if (!name) continue;
+        for (var i = 0; i < rows.length; i++) {
+            var name = normalizeText(rows[i].querySelector('input[name$="[name]"]')?.value);
+            var affiliation = normalizeText(rows[i].querySelector('input[name$="[affiliation]"]')?.value);
+            var orcid = normalizeOrcid(rows[i].querySelector('input[name$="[orcid]"]')?.value);
+            if (!name) continue;
 
-                if (orcid) {
-                    var nameOrcidKey = 'name-orcid:' + name + '|' + orcid;
-                    if (seenNameOrcid.has(nameOrcidKey)) {
-                        return 'Duplicate author: same name and ORCID.';
-                    }
-                    seenNameOrcid.add(nameOrcidKey);
-
-                    var orcidKey = 'orcid:' + orcid;
-                    if (seenOrcid.has(orcidKey)) {
-                        return 'Duplicate author: ORCID is already in the list.';
-                    }
-                    seenOrcid.add(orcidKey);
-                } else {
-                    var nameAffiliationKey = 'name-aff:' + name + '|' + affiliation;
-                    if (seenNameAffiliation.has(nameAffiliationKey)) {
-                        return 'Duplicate author: same name and affiliation.';
-                    }
-                    seenNameAffiliation.add(nameAffiliationKey);
+            if (orcid) {
+                var nameOrcidKey = 'name-orcid:' + name + '|' + orcid;
+                if (seenNameOrcid.has(nameOrcidKey)) {
+                    return 'Duplicate author: same name and ORCID.';
                 }
-            }
+                seenNameOrcid.add(nameOrcidKey);
 
-            return '';
+                var orcidKey = 'orcid:' + orcid;
+                if (seenOrcid.has(orcidKey)) {
+                    return 'Duplicate author: ORCID is already in the list.';
+                }
+                seenOrcid.add(orcidKey);
+            } else {
+                var nameAffiliationKey = 'name-aff:' + name + '|' + affiliation;
+                if (seenNameAffiliation.has(nameAffiliationKey)) {
+                    return 'Duplicate author: same name and affiliation.';
+                }
+                seenNameAffiliation.add(nameAffiliationKey);
+            }
         }
 
-        function getStepperInstance() {
-            return stepperEl ? KTStepper.getInstance(stepperEl) : null;
+        return '';
+    }
+
+    function getStepperInstance() {
+        return stepperEl ? KTStepper.getInstance(stepperEl) : null;
+    }
+
+    if (continueBtn) {
+        continueBtn.addEventListener('click', function (e) {
+            var stepperInstance = getStepperInstance();
+            var currentStep = stepperInstance ? stepperInstance.getCurrentStepIndex() : null;
+
+            if (stepperInstance && currentStep === 1) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                stepperInstance.goTo(3);
+            }
+        }, true);
+    }
+
+    if (previousBtn) {
+        previousBtn.addEventListener('click', function (e) {
+            var stepperInstance = getStepperInstance();
+            var currentStep = stepperInstance ? stepperInstance.getCurrentStepIndex() : null;
+
+            if (stepperInstance && currentStep === 3) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                stepperInstance.goTo(1);
+            }
+        }, true);
+    }
+
+    if (submitBtn && datasetId) {
+        var authorsContainer = document.getElementById('authors-container');
+        if (authorsContainer && existingAuthors.length) {
+            authorsContainer.innerHTML = existingAuthors.map(function (author, index) {
+                return renderAuthorCard(author, index);
+            }).join('');
         }
 
         if (continueBtn) {
             continueBtn.addEventListener('click', function (e) {
-                var stepperInstance = getStepperInstance();
+                var stepperEl = document.querySelector('#stepper_upload_dataset');
+                var stepperInstance = stepperEl ? KTStepper.getInstance(stepperEl) : null;
                 var currentStep = stepperInstance ? stepperInstance.getCurrentStepIndex() : null;
 
-                if (stepperInstance && currentStep === 1) {
-                    e.preventDefault();
-                    e.stopImmediatePropagation();
-                    stepperInstance.goTo(3);
-                }
-            }, true);
-        }
-
-        if (previousBtn) {
-            previousBtn.addEventListener('click', function (e) {
-                var stepperInstance = getStepperInstance();
-                var currentStep = stepperInstance ? stepperInstance.getCurrentStepIndex() : null;
-
-                if (stepperInstance && currentStep === 3) {
-                    e.preventDefault();
-                    e.stopImmediatePropagation();
-                    stepperInstance.goTo(1);
-                }
-            }, true);
-        }
-
-        if (submitBtn && datasetId) {
-            var authorsContainer = document.getElementById('authors-container');
-            if (authorsContainer && existingAuthors.length) {
-                authorsContainer.innerHTML = existingAuthors.map(function (author, index) {
-                    return renderAuthorCard(author, index);
-                }).join('');
-            }
-
-            if (continueBtn) {
-                continueBtn.addEventListener('click', function (e) {
-                    var stepperEl = document.querySelector('#stepper_upload_dataset');
-                    var stepperInstance = stepperEl ? KTStepper.getInstance(stepperEl) : null;
-                    var currentStep = stepperInstance ? stepperInstance.getCurrentStepIndex() : null;
-
-                    // In edit mode the authors step is still step 4 (the UVL step is hidden but still in the DOM).
-                    if (currentStep === 4) {
-                        var duplicateMessage = getDuplicateAuthorMessage();
-                        if (duplicateMessage) {
-                            e.preventDefault();
-                            e.stopImmediatePropagation();
-                            errorContainer.innerHTML = '&#10060; ' + duplicateMessage;
-                            errorContainer.classList.remove('d-none');
-                        } else {
-                            errorContainer.classList.add('d-none');
-                            errorContainer.innerHTML = '';
-                        }
+                // In edit mode the authors step is still step 4 (the UVL step is hidden but still in the DOM).
+                if (currentStep === 4) {
+                    var duplicateMessage = getDuplicateAuthorMessage();
+                    if (duplicateMessage) {
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                        errorContainer.innerHTML = '&#10060; ' + duplicateMessage;
+                        errorContainer.classList.remove('d-none');
+                    } else {
+                        errorContainer.classList.add('d-none');
+                        errorContainer.innerHTML = '';
                     }
-                }, true);
-            }
-
-            var addMyselfBtn = document.getElementById('add-myself-btn');
-            if (addMyselfBtn) {
-                addMyselfBtn.addEventListener('click', async function (e) {
-                    try {
-                        var meResponse = await fetch('/api/me');
-                        if (!meResponse.ok) return;
-                        var me = await meResponse.json();
-                        var meName = normalizeText((me.name || '') + ' ' + (me.surname || ''));
-                        var meAffiliation = normalizeText(me.affiliation || '');
-                        var meOrcid = normalizeOrcid(me.orcid || '');
-                        var exists = Array.from(document.querySelectorAll('#authors-container .draggable')).some(function (row) {
-                            var rowName = normalizeText(row.querySelector('input[name$="[name]"]')?.value);
-                            var rowAffiliation = normalizeText(row.querySelector('input[name$="[affiliation]"]')?.value);
-                            var rowOrcid = normalizeOrcid(row.querySelector('input[name$="[orcid]"]')?.value);
-                            return (meOrcid && rowOrcid && meOrcid === rowOrcid) || (rowName === meName && rowAffiliation === meAffiliation);
-                        });
-
-                        if (exists) {
-                            e.preventDefault();
-                            e.stopImmediatePropagation();
-                            errorContainer.innerHTML = '&#10060; You are already in the author list.';
-                            errorContainer.classList.remove('d-none');
-                        }
-                    } catch (_) {}
-                }, true);
-            }
-
-            submitBtn.addEventListener('click', async function (e) {
-                /**
-                 * FIX 2: Prevent double submit and the browser's default form behavior.
-                 */
-                e.preventDefault();
-                e.stopImmediatePropagation();
-
-                errorContainer.classList.add('d-none');
-                errorContainer.innerHTML = '';
-
-                var duplicateMessage = getDuplicateAuthorMessage();
-                if (duplicateMessage) {
-                    errorContainer.innerHTML = '&#10060; ' + duplicateMessage;
-                    errorContainer.classList.remove('d-none');
-                    return;
                 }
+            }, true);
+        }
 
-                var originalHTML = submitBtn.innerHTML;
-                submitBtn.disabled = true;
-                if (continueBtn) continueBtn.disabled = true;
-                submitBtn.innerHTML = 'Please wait... <span class="spinner-border spinner-border-sm align-middle ms-2"></span>';
-
-                var formData = new FormData();
-                var checked = document.querySelector('input[name="dataset_type"]:checked');
-                formData.append('dataset_type', checked ? checked.value : 'draft');
-                formData.append('title', document.querySelector('input[name="title"]')?.value || '');
-                formData.append('description', typeof tinymce !== 'undefined' ? tinymce.get('dataset_editor')?.getContent() : '');
-                formData.append('publication_type', document.querySelector('select[name="publication_type"]')?.value || '');
-                
-                var doiInput = document.querySelector('input[name="publication_doi"]');
-                formData.append('publication_doi', doiInput ? doiInput.value : '');
-
-                var tagsRaw = document.querySelector('#tags')?.value || '';
+        var addMyselfBtn = document.getElementById('add-myself-btn');
+        if (addMyselfBtn) {
+            addMyselfBtn.addEventListener('click', async function (e) {
                 try {
-                    JSON.parse(tagsRaw).forEach(function(tag) { formData.append('tags[]', tag.value); });
-                } catch (_) {
-                    tagsRaw.split(',').map(function(t) { return t.trim(); }).filter(Boolean).forEach(function(t) { formData.append('tags[]', t); });
-                }
-
-                var idx = 0;
-                document.querySelectorAll('#authors-container input[name$="[name]"]').forEach(function(nameInput) {
-                    var root = nameInput.closest('.draggable');
-                    var name = nameInput.value.trim();
-                    if (!name) return;
-                    formData.append('authors[' + idx + '][name]', name);
-                    formData.append('authors[' + idx + '][affiliation]', root.querySelector('input[name$="[affiliation]"]')?.value.trim() || '');
-                    formData.append('authors[' + idx + '][orcid]', root.querySelector('input[name$="[orcid]"]')?.value.trim() || '');
-                    idx++;
-                });
-
-                try {
-                    /**
-                     * FIX 3: URL tweak and 404 handling.
-                     * If the server responds with 404, try switching to: '/datasets/edit/' + datasetId
-                     */
-                    var response = await fetch(editUrl, {
-                        method: 'POST',
-                        body: formData,
-                        headers: {
-                            'X-Requested-With': 'XMLHttpRequest',
-                            'Accept': 'application/json'
-                        }
+                    var meResponse = await fetch('/api/me');
+                    if (!meResponse.ok) return;
+                    var me = await meResponse.json();
+                    var meName = normalizeText((me.name || '') + ' ' + (me.surname || ''));
+                    var meAffiliation = normalizeText(me.affiliation || '');
+                    var meOrcid = normalizeOrcid(me.orcid || '');
+                    var exists = Array.from(document.querySelectorAll('#authors-container .draggable')).some(function (row) {
+                        var rowName = normalizeText(row.querySelector('input[name$="[name]"]')?.value);
+                        var rowAffiliation = normalizeText(row.querySelector('input[name$="[affiliation]"]')?.value);
+                        var rowOrcid = normalizeOrcid(row.querySelector('input[name$="[orcid]"]')?.value);
+                        return (meOrcid && rowOrcid && meOrcid === rowOrcid) || (rowName === meName && rowAffiliation === meAffiliation);
                     });
 
-                    var result = null;
-                    var responseText = '';
-                    try {
-                        result = await response.clone().json();
-                    } catch (_) {
-                        responseText = await response.text();
-                    }
-
-                    if (response.ok) {
-                        window.location.href = '/datasets/list';
-                    } else {
-                        var serverMessage = (result && (result.message || result.error))
-                            ? (result.message || result.error)
-                            : (responseText ? responseText.substring(0, 300) : ('HTTP ' + response.status));
-                        errorContainer.innerHTML = '&#10060; Error updating dataset: ' + serverMessage;
+                    if (exists) {
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                        errorContainer.innerHTML = '&#10060; You are already in the author list.';
                         errorContainer.classList.remove('d-none');
                     }
-                } catch (err) {
-                    errorContainer.innerHTML = '&#10060; ' + (err?.message || 'Error connecting to the server. Please try again.');
-                    errorContainer.classList.remove('d-none');
-                } finally {
-                    submitBtn.innerHTML = originalHTML;
-                    submitBtn.disabled = false;
-                    if (continueBtn) continueBtn.disabled = false;
-                }
-
+                } catch (_) { }
             }, true);
         }
+
+        submitBtn.addEventListener('click', async function (e) {
+            /**
+             * FIX 2: Prevent double submit and the browser's default form behavior.
+             */
+            e.preventDefault();
+            e.stopImmediatePropagation();
+
+            errorContainer.classList.add('d-none');
+            errorContainer.innerHTML = '';
+
+            var duplicateMessage = getDuplicateAuthorMessage();
+            if (duplicateMessage) {
+                errorContainer.innerHTML = '&#10060; ' + duplicateMessage;
+                errorContainer.classList.remove('d-none');
+                return;
+            }
+
+            var originalHTML = submitBtn.innerHTML;
+            submitBtn.disabled = true;
+            if (continueBtn) continueBtn.disabled = true;
+            submitBtn.innerHTML = 'Please wait... <span class="spinner-border spinner-border-sm align-middle ms-2"></span>';
+
+            var formData = new FormData();
+            var checked = document.querySelector('input[name="dataset_type"]:checked');
+            formData.append('dataset_type', checked ? checked.value : 'draft');
+            formData.append('title', document.querySelector('input[name="title"]')?.value || '');
+            formData.append('description', typeof tinymce !== 'undefined' ? tinymce.get('dataset_editor')?.getContent() : '');
+            formData.append('publication_type', document.querySelector('select[name="publication_type"]')?.value || '');
+
+            var doiInput = document.querySelector('input[name="publication_doi"]');
+            formData.append('publication_doi', doiInput ? doiInput.value : '');
+
+            var tagsRaw = document.querySelector('#tags')?.value || '';
+            try {
+                JSON.parse(tagsRaw).forEach(function (tag) { formData.append('tags[]', tag.value); });
+            } catch (_) {
+                tagsRaw.split(',').map(function (t) { return t.trim(); }).filter(Boolean).forEach(function (t) { formData.append('tags[]', t); });
+            }
+
+            var idx = 0;
+            document.querySelectorAll('#authors-container input[name$="[name]"]').forEach(function (nameInput) {
+                var root = nameInput.closest('.draggable');
+                var name = nameInput.value.trim();
+                if (!name) return;
+                formData.append('authors[' + idx + '][name]', name);
+                formData.append('authors[' + idx + '][affiliation]', root.querySelector('input[name$="[affiliation]"]')?.value.trim() || '');
+                formData.append('authors[' + idx + '][orcid]', root.querySelector('input[name$="[orcid]"]')?.value.trim() || '');
+                idx++;
+            });
+
+            try {
+                var targetUrl = editUrl;
+                if (window.pendingNewVersionFile) {
+                    formData.append('file', window.pendingNewVersionFile);
+                    targetUrl = '/dataset/' + datasetId + '/new-version';
+                }
+
+                var response = await fetch(targetUrl, {
+                    method: 'POST',
+                    body: formData,
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'application/json'
+                    }
+                });
+
+                var result = null;
+                var responseText = '';
+                try {
+                    result = await response.clone().json();
+                } catch (_) {
+                    responseText = await response.text();
+                }
+
+                if (response.ok) {
+                    window.location.href = '/datasets/list';
+                } else {
+                    var serverMessage = (result && (result.message || result.error))
+                        ? (result.message || result.error)
+                        : (responseText ? responseText.substring(0, 300) : ('HTTP ' + response.status));
+                    errorContainer.innerHTML = '&#10060; Error updating dataset: ' + serverMessage;
+                    errorContainer.classList.remove('d-none');
+                }
+            } catch (err) {
+                errorContainer.innerHTML = '&#10060; ' + (err?.message || 'Error connecting to the server. Please try again.');
+                errorContainer.classList.remove('d-none');
+            } finally {
+                submitBtn.innerHTML = originalHTML;
+                submitBtn.disabled = false;
+                if (continueBtn) continueBtn.disabled = false;
+            }
+
+        }, true);
+    }
 
     });
     {% endif %}
