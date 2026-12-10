@@ -320,6 +320,13 @@ def _open_step2_upload(driver, wait, host, path="/datasets/upload"):
     continue_btn = wait.until(EC.element_to_be_clickable((By.ID, "continue_button")))
     continue_btn.click()
 
+    try:
+        wait.until(EC.visibility_of_element_located((By.ID, "uvl_dropzone")))
+    except Exception:
+        continue_btn = wait.until(EC.element_to_be_clickable((By.ID, "continue_button")))
+        continue_btn.click()
+        wait.until(EC.visibility_of_element_located((By.ID, "uvl_dropzone")))
+
 
 def test_dropzone_multiformat_and_file_rejection_breakdown():
     """Verify multiformat Dropzone configuration and UI breakdown on rejected files."""
