@@ -6,6 +6,11 @@ const stepperElement = document.querySelector("#stepper_upload_dataset");
 // Initialize Stepper
 const stepper = new KTStepper(stepperElement);
 
+const initialStep = parseInt(new URLSearchParams(window.location.search).get("step"), 10);
+if (initialStep && initialStep > 1 && typeof stepper.goTo === "function") {
+    stepper.goTo(initialStep);
+}
+
 // Global Continue button
 const continueButton = document.querySelector("#continue_button");
 

@@ -3,17 +3,105 @@ import Mustache from 'mustache';
 Mustache.tags = ['[[', ']]'];
 
 document.addEventListener('DOMContentLoaded', () => {
+    loadFiltersFromURL();
     bindFilters();
     setupDateValidation();
     runSearch(); // initial load
 });
 
-function debounce(fn, delay=300) {
+window.addEventListener('model-cart-downloaded', () => runSearch());
+
+window.addEventListener('popstate', () => {
+    loadFiltersFromURL();
+    runSearch(true, { skipUrlSync: true });
+});
+
+function debounce(fn, delay = 300) {
     let timeoutId;
     return (...args) => {
         clearTimeout(timeoutId);
         timeoutId = setTimeout(() => fn(...args), delay);
     };
+}
+
+function loadFiltersFromURL() {
+    const params = new URLSearchParams(window.location.search);
+
+    document.getElementById('search-query').value = params.get('q') || '';
+    document.getElementById('filter-publication-type').value = params.get('publication_type') || '';
+
+    const authorInput = document.getElementById('filter-author');
+    if (authorInput) {
+        authorInput.value = params.get('author') || '';
+    }
+
+    const rawTags = params.getAll('tags')
+        .flatMap(value => value.split(','))
+        .map(tag => tag.trim())
+        .filter(Boolean);
+    document.getElementById('filter-tags').value = [...new Set(rawTags)].join(', ');
+
+    document.getElementById('filter-date-from').value = params.get('date_from') || '';
+    document.getElementById('filter-date-to').value = params.get('date_to') || '';
+    document.getElementById('filter-features-min').value = params.get('features_min') || '';
+    document.getElementById('filter-features-max').value = params.get('features_max') || '';
+    document.getElementById('filter-models-min').value = params.get('models_min') || '';
+    document.getElementById('filter-models-max').value = params.get('models_max') || '';
+    document.getElementById('filter-year').value = params.get('year') || '';
+    document.getElementById('filter-only-authors').checked = params.get('only_with_authors') === 'true';
+
+    const sortingEl = document.getElementById('filter-sorting');
+    const sorting = params.get('sorting') || 'newest';
+    const hasOption = Array.from(sortingEl.options).some(opt => opt.value === sorting);
+    sortingEl.value = hasOption ? sorting : 'newest';
+}
+
+function getFilterValues() {
+    const authorInput = document.getElementById('filter-author');
+    return {
+        query: document.getElementById('search-query').value.trim(),
+        publication_type: document.getElementById('filter-publication-type').value,
+        author: authorInput ? authorInput.value.trim() : '',
+        sorting: document.getElementById('filter-sorting').value,
+        tags: document.getElementById('filter-tags').value
+            .split(',')
+            .map(t => t.trim())
+            .filter(Boolean)
+            .join(','),
+        date_from: document.getElementById('filter-date-from').value,
+        date_to: document.getElementById('filter-date-to').value,
+        features_min: document.getElementById('filter-features-min').value,
+        features_max: document.getElementById('filter-features-max').value,
+        models_min: document.getElementById('filter-models-min').value,
+        models_max: document.getElementById('filter-models-max').value,
+        year: document.getElementById('filter-year').value,
+        only_with_authors: document.getElementById('filter-only-authors').checked,
+    };
+}
+
+function syncFiltersToURL(filters) {
+    const urlParams = new URLSearchParams();
+
+    if (filters.query) urlParams.set('q', filters.query);
+    if (filters.publication_type) urlParams.set('publication_type', filters.publication_type);
+    if (filters.author) urlParams.set('author', filters.author);
+    if (filters.tags) urlParams.set('tags', filters.tags);
+    if (filters.date_from) urlParams.set('date_from', filters.date_from);
+    if (filters.date_to) urlParams.set('date_to', filters.date_to);
+    if (filters.features_min) urlParams.set('features_min', filters.features_min);
+    if (filters.features_max) urlParams.set('features_max', filters.features_max);
+    if (filters.models_min) urlParams.set('models_min', filters.models_min);
+    if (filters.models_max) urlParams.set('models_max', filters.models_max);
+    if (filters.year) urlParams.set('year', filters.year);
+    if (filters.only_with_authors) urlParams.set('only_with_authors', 'true');
+    if (filters.sorting && filters.sorting !== 'newest') urlParams.set('sorting', filters.sorting);
+
+    const qs = urlParams.toString();
+    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl !== currentUrl) {
+        window.history.replaceState(null, '', nextUrl);
+    }
 }
 
 function setupDateValidation() {
@@ -43,7 +131,7 @@ function setupDateValidation() {
 const debouncedSearch = debounce(() => runSearch(true), 300);
 
 function bindFilters() {
-    ['#search-query', '#filter-tags'].forEach(selector => {
+    ['#search-query', '#filter-author', '#filter-tags'].forEach(selector => {
         const el = document.querySelector(selector);
         if (el) {
             el.addEventListener('input', debouncedSearch);
@@ -57,9 +145,21 @@ function bindFilters() {
         }
     });
 
+    const resultsContainer = document.getElementById('results-container');
+    if (resultsContainer) {
+        resultsContainer.addEventListener('click', (event) => {
+            const tagButton = event.target.closest('.js-tag-filter');
+            if (tagButton && tagButton.dataset.tag) {
+                addTagToQuery(tagButton.dataset.tag);
+            }
+        });
+    }
+
     document.getElementById('clear-filters').addEventListener('click', () => {
         document.getElementById('search-query').value = '';
         document.getElementById('filter-publication-type').value = '';
+        const authorInput = document.getElementById('filter-author');
+        if (authorInput) authorInput.value = '';
         document.getElementById('filter-sorting').value = 'newest';
         document.getElementById('filter-tags').value = '';
         document.getElementById('filter-date-from').value = '';
@@ -74,17 +174,26 @@ function bindFilters() {
     });
 }
 
-
-
-
 export function setPublicationTypeFilter(type) {
     document.getElementById('filter-publication-type').value = type;
     runSearch();
 }
 
 export function addTagToQuery(tag) {
-    document.getElementById('search-query').value = tag;
-    runSearch();
+    const cleanTag = (tag || '').trim();
+    if (!cleanTag) return;
+
+    const tagsInput = document.getElementById('filter-tags');
+    const existing = tagsInput.value
+        .split(',')
+        .map(t => t.trim())
+        .filter(Boolean);
+
+    if (!existing.some(t => t.toLowerCase() === cleanTag.toLowerCase())) {
+        existing.push(cleanTag);
+    }
+    tagsInput.value = existing.join(', ');
+    runSearch(true);
 }
 
 let currentPage = 1;
@@ -99,7 +208,8 @@ let isMouseDown = false;
 document.addEventListener('mousedown', () => { isMouseDown = true; });
 document.addEventListener('mouseup', () => { isMouseDown = false; });
 
-function runSearch(reset = true) {
+function runSearch(reset = true, options = {}) {
+    const { skipUrlSync = false } = options;
     const fromInput = document.getElementById('filter-date-from');
     const toInput = document.getElementById('filter-date-to');
     const dateError = document.getElementById('date-error');
@@ -116,7 +226,24 @@ function runSearch(reset = true) {
     dateError?.classList.add('d-none');
     toInput.classList.remove('is-invalid');
 
+    let rangesValid = true;
+    ['features', 'models'].forEach(name => {
+        const minEl = document.getElementById(`filter-${name}-min`);
+        const maxEl = document.getElementById(`filter-${name}-max`);
+        const errEl = document.getElementById(`${name}-error`);
+        const invalid = minEl.value !== '' && maxEl.value !== '' && Number(minEl.value) > Number(maxEl.value);
+        errEl?.classList.toggle('d-none', !invalid);
+        maxEl.classList.toggle('is-invalid', invalid);
+        if (invalid) rangesValid = false;
+    });
+    if (!rangesValid) return;
+
+    const filters = getFilterValues();
+
     if (reset) {
+        if (!skipUrlSync) {
+            syncFiltersToURL(filters);
+        }
         currentPage = 1;
         hasMore = true;
         if (activeController) {
@@ -126,36 +253,24 @@ function runSearch(reset = true) {
         return;
     }
 
-    const query = document.getElementById('search-query').value.trim();
-    const publication_type = document.getElementById('filter-publication-type').value;
-    const sorting = document.getElementById('filter-sorting').value;
-    const tags = document.getElementById('filter-tags').value.trim();
-    const date_from = fromInput.value;
-    const date_to = toInput.value;
-    const features_min = document.getElementById('filter-features-min').value;
-    const features_max = document.getElementById('filter-features-max').value;
-    const models_min = document.getElementById('filter-models-min').value;
-    const models_max = document.getElementById('filter-models-max').value;
-    const year = document.getElementById('filter-year').value;
-    const only_with_authors = document.getElementById('filter-only-authors').checked;
-
     const params = new URLSearchParams({
-        q: query,
-        publication_type: publication_type,
-        sorting: sorting,
+        q: filters.query,
+        publication_type: filters.publication_type,
+        sorting: filters.sorting,
         page: currentPage,
         size: pageSize
     });
 
-    if (tags) params.append('tags', tags);
-    if (date_from) params.append('date_from', date_from);
-    if (date_to) params.append('date_to', date_to);
-    if (features_min) params.append('features_min', features_min);
-    if (features_max) params.append('features_max', features_max);
-    if (models_min) params.append('models_min', models_min);
-    if (models_max) params.append('models_max', models_max);
-    if (year) params.append('year', year);
-    if (only_with_authors) params.append('only_with_authors', 'true');
+    if (filters.author) params.append('author', filters.author);
+    if (filters.tags) params.append('tags', filters.tags);
+    if (filters.date_from) params.append('date_from', filters.date_from);
+    if (filters.date_to) params.append('date_to', filters.date_to);
+    if (filters.features_min) params.append('features_min', filters.features_min);
+    if (filters.features_max) params.append('features_max', filters.features_max);
+    if (filters.models_min) params.append('models_min', filters.models_min);
+    if (filters.models_max) params.append('models_max', filters.models_max);
+    if (filters.year) params.append('year', filters.year);
+    if (filters.only_with_authors) params.append('only_with_authors', 'true');
 
     const requestId = ++latestRequestId;
     const controller = new AbortController();
@@ -199,14 +314,11 @@ function runSearch(reset = true) {
         });
 }
 
-
-
 window.addEventListener('scroll', () => {
     if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 200) {
         runSearch(false); // load more without resetting
     }
 });
-
 
 function renderResults(results, append = false) {
     // If the user has a mouse button held down (mid-click), defer the render
@@ -243,6 +355,8 @@ function renderResults(results, append = false) {
         if (result.type === 'dataset') {
             if (result.likes === undefined) result.likes = 0;
             if (result.dislikes === undefined) result.dislikes = 0;
+            if (result.download_count === undefined) result.download_count = 0;
+            if (result.view_count === undefined) result.view_count = 0;
             html = Mustache.render(datasetTemplate, result);
         } else if (result.type === 'hubfile') {
             html = Mustache.render(hubfileTemplate, result);

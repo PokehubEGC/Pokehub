@@ -7,7 +7,6 @@ import shutil
 import tempfile
 import unicodedata
 import uuid
-import zipfile
 from datetime import datetime, timedelta
 from typing import List, Optional
 from urllib import error as urllib_error
@@ -24,6 +23,7 @@ from werkzeug.utils import secure_filename
 
 from app import db
 from app.features.auth.models import User
+from app.features.dataset.exceptions import DatasetMetadataValidationError
 from app.features.dataset.forms import AuthorForm, DataSetForm, FeatureModelForm
 from app.features.dataset.models import (
     DataSet,
@@ -44,12 +44,12 @@ from app.features.dataset.repositories import (
     DSViewRecordRepository,
 )
 from app.features.featuremodel.repositories import FeatureModelRepository
+from app.features.hubfile.ingest_service import CommonIngestService
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
     HubfileRepository,
     HubfileViewRecordRepository,
 )
-from app.features.hubfile.services import UploadIngestService
 from app.features.statistics.services import StatisticsService
 from app.features.zenodo.services import ZenodoUnavailableError
 
@@ -60,10 +60,6 @@ ORCID_REGEX = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[0-9X]$")
 # 120-char columns, so oversized payloads are rejected before any DB write.
 MAX_API_AUTHORS = 25
 AUTHOR_FIELD_MAX_LENGTH = 120
-
-
-class DatasetMetadataValidationError(Exception):
-    pass
 
 
 class DatasetMetadataUpdateError(Exception):
@@ -94,6 +90,7 @@ class DataSetService(BaseService):
         self.hubfiledownloadrecord_repository = HubfileDownloadRecordRepository()
         self.hubfilerepository = HubfileRepository()
         self.dsviewrecord_repostory = DSViewRecordRepository()
+        self.dsviewrecord_repository = self.dsviewrecord_repostory
         self.hubfileviewrecord_repository = HubfileViewRecordRepository()
         self.transfer_request_repository = DatasetTransferRequestRepository()
 
@@ -188,7 +185,7 @@ class DataSetService(BaseService):
                 feature_model_service=FeatureModelService(),
                 logger=logger,
             )
-            dataset, ds_meta, created_fms = local_service.create_local_dataset(
+            dataset, ds_meta, created_fms, _ = local_service.create_local_dataset(
                 import_form,
                 current_user,
                 temp_root=import_dir,
@@ -429,7 +426,7 @@ class DataSetService(BaseService):
 
         Author names travel to a permanent, public Zenodo record and to the
         dataset page. Unicode control and format characters are removed, which
-        covers the bidirectional overrides that let "Bad‮Name" render as
+        covers the bidirectional overrides that let "Badâ€®Name" render as
         something else entirely, plus newlines and tabs that break a one-line
         credit into several. Whitespace is collapsed and the result normalized
         to NFC so visually identical names compare equal.
@@ -577,19 +574,24 @@ class DataSetService(BaseService):
     def _find_dataset_hubfile(dataset: DataSet, hubfile_id):
         """Return the hubfile with ``hubfile_id`` if it belongs to ``dataset``."""
         target = int(hubfile_id)
-        for feature_model in dataset.feature_models:
-            for hubfile in feature_model.hubfiles:
+        if isinstance(dataset, DataSet):
+            for hubfile in dataset.files():
+                if hubfile.id == target:
+                    return hubfile
+            return None
+        for fm in getattr(dataset, "feature_models", []) or []:
+            for hubfile in fm.hubfiles:
                 if hubfile.id == target:
                     return hubfile
         return None
 
     def replace_hubfile(self, dataset: DataSet, hubfile_id, file_storage):
-        """Swap the content of a draft dataset's UVL file with a new upload.
+        """Swap the content of a draft dataset's file with a new upload.
 
         Published datasets are versioned instead (a new linked dataset), so this
-        refuses to edit them in place — that would desync the Zenodo deposition.
+        refuses to edit them in place â€” that would desync the Zenodo deposition.
         The file keeps its stored name; only its content (and checksum/size) and
-        the derived domain artefacts (fact label, flamapy transform) change.
+        the derived domain artefacts change.
         """
         from app.features.hubfile.services import HubfileService
         from app.features.hubfile.signals import hubfile_created
@@ -603,7 +605,9 @@ class DataSetService(BaseService):
         if hubfile is None:
             raise DatasetMetadataValidationError("The file does not belong to this dataset.")
 
-        if not (file_storage and file_storage.filename and file_storage.filename.lower().endswith(".uvl")):
+        if isinstance(dataset, DataSet):
+            dataset.validate_replacement_file(file_storage)
+        elif not (file_storage and file_storage.filename and file_storage.filename.lower().endswith(".uvl")):
             raise DatasetMetadataValidationError("A .uvl file is required.")
 
         dest_path = hubfile.get_full_path()
@@ -614,14 +618,17 @@ class DataSetService(BaseService):
         hubfile.size = os.path.getsize(dest_path)
         self.repository.session.commit()
 
-        # Re-run the domain processing the creation signal would have triggered,
-        # now against the replaced content (fact label + flamapy transform).
-        hubfile_created.send(hubfile, hubfile_id=hubfile.id, path=dest_path)
+        # Re-run the domain processing against the replaced content.
+        if isinstance(dataset, DataSet):
+            dataset.on_hubfile_replaced(hubfile, dest_path)
+        else:
+            hubfile_created.send(hubfile, hubfile_id=hubfile.id, path=dest_path)
         return hubfile
 
-    def create_new_version(self, dataset: DataSet, file_storage, current_user, zenodo_service):
-        """Publish a new version of a published dataset with a replaced UVL.
-
+    def create_new_version(
+        self, dataset: DataSet, file_storage, current_user, zenodo_service, title=None, description=None
+    ):
+        """Publish a new version of a published dataset with a replaced file.
         Uses Zenodo's newversion action so the new version gets its own DOI within
         the same concept lineage, and records a new local dataset linked to the
         previous one via dataset_origin_id. Drafts are replaced in place instead.
@@ -632,27 +639,38 @@ class DataSetService(BaseService):
                 "Only published datasets are versioned. Replace the file directly for drafts."
             )
         self._reject_if_superseded(dataset)
-        if not (file_storage and file_storage.filename and file_storage.filename.lower().endswith(".uvl")):
+        if isinstance(dataset, DataSet):
+            dataset.validate_replacement_file(file_storage)
+        elif not (file_storage and file_storage.filename and file_storage.filename.lower().endswith(".uvl")):
             raise DatasetMetadataValidationError("A .uvl file is required.")
 
-        # The clone is committed before Zenodo is touched (the file ingest needs
-        # a real dataset id on disk), so every failure past this point has to
-        # remove it again. An abandoned clone would sit in the lineage forever,
-        # with no DOI, and the lineage endpoints would advertise it.
-        #
-        # Only up to the point of no return, though. publish_deposition mints a
-        # permanent public DOI that nobody can withdraw, so once it has been
-        # called the clone is the only local trace of a real Zenodo record and
-        # deleting it would strand that record forever.
-        new_dataset = self._clone_as_new_version(dataset, current_user)
+        new_dataset = self._clone_as_new_version(dataset, current_user, title=title, description=description)
         published = False
         new_deposition_id = None
+        created_from_scratch = False
         try:
             self._claim_sole_successor(dataset, new_dataset)
             self._attach_uvl_file(new_dataset, file_storage)
 
-            new_deposition_id = zenodo_service.create_new_version_draft(meta.deposition_id)
-            zenodo_service.delete_all_deposition_files(new_deposition_id)
+            try:
+                new_deposition_id = zenodo_service.create_new_version_draft(meta.deposition_id)
+            except Exception as exc:
+                if "404" not in str(exc):
+                    raise
+                logger.warning(
+                    "[ZENODO] Deposition %s not found (404); creating a new deposition for version %s",
+                    meta.deposition_id,
+                    new_dataset.dataset_version,
+                )
+                deposition_data = zenodo_service.create_new_deposition(
+                    new_dataset, anonymous=bool(meta.dataset_anonymous)
+                )
+                new_deposition_id = deposition_data["id"]
+                created_from_scratch = True
+
+            if not created_from_scratch:
+                zenodo_service.delete_all_deposition_files(new_deposition_id)
+
             zip_path = self.zip_dataset(new_dataset)
             try:
                 zenodo_service.upload_zip(new_dataset, new_deposition_id, zip_path)
@@ -665,12 +683,6 @@ class DataSetService(BaseService):
             )
             zenodo_service.update_draft_metadata(new_deposition_id, new_metadata)
 
-            # Committed before the irreversible call, not after it. The
-            # deposition id is the only handle that ties the local row to the
-            # Zenodo record, and everything between here and the DOI commit can
-            # fail. Writing it first means a crash at any point leaves a row
-            # that names the deposition, which is what makes reconciliation
-            # possible at all.
             new_dataset.ds_meta_data.deposition_id = new_deposition_id
             self.repository.session.commit()
 
@@ -691,17 +703,12 @@ class DataSetService(BaseService):
                 self._discard_unpublished_version(new_dataset)
             raise
 
-        # Same lineage, same concept DOI. Zenodo returns it on the new version
-        # too; the previous version's value is the fallback when it does not.
-        # Deliberately after the commit above and deliberately non-fatal: the
-        # DOI is already minted and stored, so nothing here may turn a
-        # successful publication into an error for the client.
         self.resolve_and_store_concept_doi(
             new_dataset,
             zenodo_service,
             new_deposition_id,
             fallback=dataset.get_concept_doi(),
-            propagate=True,
+            propagate=not created_from_scratch,
         )
         return new_dataset
 
@@ -1194,16 +1201,13 @@ class DataSetService(BaseService):
             except OSError as exc:  # noqa: PERF203 - best effort, the original error matters more
                 logger.error("[TRANSFER] Could not restore %s after a failed transfer: %s", source_dir, exc)
 
-    def _clone_as_new_version(self, source: DataSet, current_user) -> DataSet:
+    def _clone_as_new_version(self, source: DataSet, current_user, title=None, description=None) -> DataSet:
         src = source.ds_meta_data
-        # dataset_concept_doi is deliberately not copied. Zenodo decides which
-        # concept a deposition belongs to, and it has not been asked yet; the
-        # value is written after publication from the deposition the clone
-        # actually got. Copying it up front would leave a wrong, permanent
-        # concept DOI behind on any clone that ends up in its own deposition.
+        clean_title = title.strip() if title and title.strip() else src.title
+        clean_description = description.strip() if description and description.strip() else src.description
         new_meta = DSMetaDataService().create(
-            title=src.title,
-            description=src.description,
+            title=clean_title,
+            description=clean_description,
             publication_type=src.publication_type,
             publication_doi=src.publication_doi,
             api_publisher_user_id=src.api_publisher_user_id,
@@ -1214,22 +1218,33 @@ class DataSetService(BaseService):
         author_service = AuthorService()
         for author in src.authors:
             author_service.create(
-                ds_meta_data_id=new_meta.id, name=author.name, affiliation=author.affiliation, orcid=author.orcid
+                ds_meta_data_id=new_meta.id,
+                name=author.name,
+                affiliation=author.affiliation,
+                orcid=author.orcid,
             )
-        return self.repository.create(
+        cls = type(source) if isinstance(source, DataSet) else DataSet
+        clone = cls(
             user_id=current_user.id,
             ds_meta_data_id=new_meta.id,
+            dataset_kind=getattr(source, "dataset_kind", "uvl") or "uvl",
             dataset_version=(source.dataset_version or 1) + 1,
             dataset_origin_id=source.id,
         )
+        self.repository.session.add(clone)
+        self.repository.session.commit()
+        return clone
 
     def _attach_uvl_file(self, dataset: DataSet, file_storage) -> None:
-        from app.features.featuremodel.services import FeatureModelService
-
         stage_dir = tempfile.mkdtemp()
         try:
             file_storage.save(os.path.join(stage_dir, secure_filename(file_storage.filename)))
-            created = FeatureModelService().create_from_uvl_files(dataset, base_dir=stage_dir)
+            if hasattr(dataset, "attach_version_file"):
+                created = dataset.attach_version_file(stage_dir)
+            else:
+                from app.features.featuremodel.services import FeatureModelService
+
+                created = FeatureModelService().create_from_uvl_files(dataset, base_dir=stage_dir)
             dataset.feature_model_count = len(created)
             self.repository.session.commit()
         finally:
@@ -1523,27 +1538,37 @@ class DataSetService(BaseService):
 
         return zip_path
 
-    def resolve_download_formats(self, formats: Optional[List[str]]) -> List[str]:
+    def resolve_download_formats(
+        self, formats: Optional[List[str]], available_formats: Optional[tuple[str, ...]] = None
+    ) -> List[str]:
+        allowed = tuple(available_formats) if available_formats is not None else self.AVAILABLE_DOWNLOAD_FORMATS
         if formats is None:
-            return list(self.AVAILABLE_DOWNLOAD_FORMATS)
+            return list(allowed)
 
         normalized_formats = [fmt.strip().lower() for fmt in formats if fmt and fmt.strip()]
-        invalid_formats = sorted(set(normalized_formats) - set(self.AVAILABLE_DOWNLOAD_FORMATS))
+        invalid_formats = sorted(set(normalized_formats) - set(allowed))
         if invalid_formats:
             raise ValueError(f"Invalid format(s): {', '.join(invalid_formats)}")
 
-        selected_formats = [fmt for fmt in self.AVAILABLE_DOWNLOAD_FORMATS if fmt in normalized_formats]
+        selected_formats = [fmt for fmt in allowed if fmt in normalized_formats]
         if not selected_formats:
             raise ValueError("No download formats selected.")
 
         return selected_formats
 
     def zip_all_datasets(self, zip_path: str):
-        self.zip_all_datasets_by_formats(zip_path, self.AVAILABLE_DOWNLOAD_FORMATS)
+        self.zip_all_datasets_by_formats(zip_path, None)
 
     def zip_all_datasets_by_formats(self, zip_path: str, formats: Optional[List[str]] = None):
-        selected_formats = self.resolve_download_formats(formats)
+        all_allowed = (*self.AVAILABLE_DOWNLOAD_FORMATS, "json")
+        selected_formats = (
+            self.resolve_download_formats(formats, available_formats=all_allowed)
+            if formats is not None
+            else list(all_allowed)
+        )
         with ZipFile(zip_path, "w") as zipf:
+            if not os.path.isdir("uploads"):
+                return
             for user_dir in os.listdir("uploads"):
                 user_path = os.path.join("uploads", user_dir)
 
@@ -1569,17 +1594,26 @@ class DataSetService(BaseService):
                                                 arcname=os.path.join(dataset_dir, fmt, relative_path),
                                             )
 
+    @staticmethod
+    def build_download_archive(destination, entries):
+        """Write (source path, archive path) pairs and return the number of files."""
+        with ZipFile(destination, "w") as archive:
+            count = 0
+            for source, archive_path in entries:
+                archive.write(source, arcname=archive_path)
+                count += 1
+        return count
+
     def zip_from_storage(self, dataset, formats: Optional[List[str]] = None):
         dataset_base_path = os.path.join(
             os.getenv("WORKING_DIR", ""), "uploads", f"user_{dataset.user_id}", f"dataset_{dataset.id}"
         )
-        selected_formats = self.resolve_download_formats(formats)
+        available = None
+        if isinstance(dataset, DataSet) and hasattr(dataset, "available_download_formats"):
+            available = dataset.available_download_formats()
+        selected_formats = self.resolve_download_formats(formats, available_formats=available)
 
-        temp_dir = tempfile.mkdtemp()
-        zip_path = os.path.join(temp_dir, f"dataset_{dataset.id}.zip")
-        written_files = 0
-
-        with zipfile.ZipFile(zip_path, "w") as zipf:
+        def entries():
             for fmt in selected_formats:
                 format_path = os.path.join(dataset_base_path, fmt)
                 if not os.path.isdir(format_path):
@@ -1589,11 +1623,14 @@ class DataSetService(BaseService):
                     for filename in files:
                         file_path = os.path.join(subdir, filename)
                         arcname = os.path.join(fmt, os.path.relpath(file_path, format_path))
-                        zipf.write(file_path, arcname=arcname)
-                        written_files += 1
+                        yield file_path, arcname
 
+        temp_dir = tempfile.mkdtemp()
+        zip_path = os.path.join(temp_dir, f"dataset_{dataset.id}.zip")
+        written_files = self.build_download_archive(zip_path, entries())
         if written_files == 0:
             current_app.logger.warning(f"[ZIP] No files found for selected formats in dataset {dataset.id}")
+            shutil.rmtree(temp_dir)
             return None
 
         return zip_path
@@ -1608,16 +1645,15 @@ class DataSetService(BaseService):
         user_id = dataset.user_id
 
         try:
-            dataset_dir = os.path.join("uploads", f"user_{user_id}", f"dataset_{dataset_id}")
-            parent_dir = os.path.dirname(current_app.root_path)
-            full_path = os.path.join(parent_dir, dataset_dir)
+            full_path = self._dataset_storage_dir(user_id, dataset_id)
 
             if os.path.exists(full_path):
                 shutil.rmtree(full_path, ignore_errors=True)
                 current_app.logger.info(f"Deleted dataset directory for dataset {dataset_id}: {full_path}")
 
             # Delete view and download records for all hubfiles in this dataset
-            hubfile_ids = [hf.id for hf in dataset.feature_models for hf in hf.hubfiles]
+            all_hubfiles = list(dataset.files())
+            hubfile_ids = [hf.id for hf in all_hubfiles]
             if hubfile_ids:
                 db.session.query(HubfileViewRecord).filter(HubfileViewRecord.file_id.in_(hubfile_ids)).delete(
                     synchronize_session=False
@@ -1634,18 +1670,18 @@ class DataSetService(BaseService):
                 synchronize_session=False
             )
 
-            # Delete all related feature models, hubfiles, and their records
-            for feature_model in dataset.feature_models:
-                for hubfile in feature_model.hubfiles:
-                    db.session.delete(hubfile)
-                db.session.delete(feature_model)
+            # Delete all related domain models, hubfiles, and their records
+            for domain_item in getattr(dataset, "domain_items", lambda: dataset.feature_models)():
+                db.session.delete(domain_item)
+            for hubfile in all_hubfiles:
+                db.session.delete(hubfile)
 
             db.session.delete(dataset)
             db.session.commit()
             current_app.logger.info(f"Dataset {dataset_id} deleted successfully")
 
             # Best-effort side effects: the dataset row is already gone, so a
-            # failure here must not roll back the deletion — just log it.
+            # failure here must not roll back the deletion â€” just log it.
             # Remove it (and its hubfile docs) from Explore's search index.
             try:
                 from app.features.elasticsearch.services import ElasticsearchService
@@ -1673,6 +1709,27 @@ class DataSetService(BaseService):
             current_app.logger.exception(f"Error deleting dataset {dataset_id}: {exc}")
             raise DatasetMetadataUpdateError(f"Could not delete dataset: {str(exc)}")
 
+    def get_dataset_stats(self, dataset_id: int) -> dict:
+        """Return total and monthly statistics (downloads and views) for a dataset.
+
+        Both download and view metrics represent unique counts (one per user or anonymous
+        cookie session per dataset) as recorded in DSDownloadRecord and DSViewRecord.
+        """
+        dataset = self.get_or_404(dataset_id)
+        total_downloads = self.dsdownloadrecord_repository.count_by_dataset(dataset.id)
+        total_views = self.dsviewrecord_repository.count_by_dataset(dataset.id)
+        monthly_downloads = self.dsdownloadrecord_repository.get_monthly_downloads_by_dataset(dataset.id)
+        monthly_views = self.dsviewrecord_repository.get_monthly_views_by_dataset(dataset.id)
+        return {
+            "dataset_id": dataset.id,
+            "total_downloads": total_downloads,
+            "total_views": total_views,
+            "downloads": total_downloads,
+            "views": total_views,
+            "downloads_per_month": monthly_downloads,
+            "views_per_month": monthly_views,
+        }
+
 
 class AuthorService(BaseService):
     def __init__(self):
@@ -1691,18 +1748,41 @@ class DSDownloadRecordService(BaseService):
         return self.repository.create_new_record(dataset, user_cookie)
 
     def create_cookie(self, dataset: DataSet) -> str:
+        cookie, changed = self.record_downloads([dataset])
+        db.session.commit()
+        self.sync_download_metrics(changed)
+        return cookie
 
-        user_cookie = request.cookies.get("download_cookie")
-        if not user_cookie:
-            user_cookie = str(uuid.uuid4())
+    def record_downloads(self, datasets: list[DataSet]) -> tuple[str, list[DataSet]]:
+        """Stage one record per dataset for the caller's download transaction."""
+        cookie = request.cookies.get("download_cookie") or str(uuid.uuid4())
+        unique_datasets = {dataset.id: dataset for dataset in datasets}
+        changed = []
+        for dataset_id in sorted(unique_datasets):
+            self.repository.lock_dataset(dataset_id)
+            dataset = unique_datasets[dataset_id]
+            if not self.the_record_exists(dataset, cookie):
+                self.repository.create_new_record(dataset, cookie, commit=False)
+                changed.append(dataset)
 
-        existing_record = self.the_record_exists(dataset=dataset, user_cookie=user_cookie)
+        if changed:
+            self.statistics_service.increment_datasets_downloaded(len(changed), commit=False)
+        return cookie, changed
 
-        if not existing_record:
-            self.create_new_record(dataset=dataset, user_cookie=user_cookie)
-            self.statistics_service.increment_datasets_downloaded()
+    def sync_download_metrics(self, datasets: list[DataSet]):
+        for dataset in datasets:
+            try:
+                from app.features.elasticsearch.utils import update_dataset_metrics
 
-        return user_cookie
+                update_dataset_metrics(dataset)
+            except Exception as exc:
+                current_app.logger.warning(f"Could not update ES metrics after download: {exc}")
+
+    def count_by_dataset(self, dataset_id: int) -> int:
+        return self.repository.count_by_dataset(dataset_id)
+
+    def get_monthly_downloads_by_dataset(self, dataset_id: int) -> dict:
+        return self.repository.get_monthly_downloads_by_dataset(dataset_id)
 
 
 class DSMetaDataService(BaseService):
@@ -1738,8 +1818,20 @@ class DSViewRecordService(BaseService):
         if not existing_record:
             self.create_new_record(dataset=dataset, user_cookie=user_cookie)
             self.statistics_service.increment_datasets_viewed()
+            try:
+                from app.features.elasticsearch.utils import update_dataset_metrics
+
+                update_dataset_metrics(dataset)
+            except Exception as exc:
+                current_app.logger.warning(f"Could not update ES metrics after view: {exc}")
 
         return user_cookie
+
+    def count_by_dataset(self, dataset_id: int) -> int:
+        return self.repository.count_by_dataset(dataset_id)
+
+    def get_monthly_views_by_dataset(self, dataset_id: int) -> dict:
+        return self.repository.get_monthly_views_by_dataset(dataset_id)
 
 
 class DOIMappingService(BaseService):
@@ -1778,14 +1870,38 @@ class LocalDatasetService:
         author_service,
         feature_model_service,
         logger,
+        pokehub_service=None,
     ):
         self.dsmetadata_service = dsmetadata_service
         self.dataset_service = dataset_service
         self.author_service = author_service
         self.feature_model_service = feature_model_service
+        self.pokehub_service = pokehub_service
         self.logger = logger
 
-    def create_local_dataset(self, form, current_user, temp_root: str = None):
+    def _detect_dataset_kind(self, form, ingest_root: str, dataset_kind: str = None) -> str:
+        requested = (dataset_kind or form.get("dataset_kind") or "").strip().lower()
+        if requested in {"pokehub", "json"}:
+            return "pokehub"
+        if requested == "uvl":
+            return "uvl"
+
+        if ingest_root and os.path.isdir(ingest_root):
+            has_json = False
+            has_uvl = False
+            for _, _, files in os.walk(ingest_root):
+                for fname in files:
+                    lower = fname.lower()
+                    if lower.endswith(".json"):
+                        has_json = True
+                    elif lower.endswith(".uvl"):
+                        has_uvl = True
+            if has_json and not has_uvl:
+                return "pokehub"
+
+        return "uvl"
+
+    def create_local_dataset(self, form, current_user, temp_root: str = None, dataset_kind: str = None):
         try:
             title = form.get("title")
             description = form.get("description")
@@ -1799,9 +1915,11 @@ class LocalDatasetService:
             )
 
             publication_type = PublicationType(publication_type_id) if publication_type_id else None
+            ingest_root = temp_root or current_user.temp_folder()
+            resolved_kind = self._detect_dataset_kind(form, ingest_root, dataset_kind=dataset_kind)
 
-            # Create DSMetaData
             ds_meta = self.dsmetadata_service.create(
+                commit=False,
                 title=title,
                 description=description,
                 publication_type=publication_type,
@@ -1809,13 +1927,23 @@ class LocalDatasetService:
                 tags=",".join(tags) if tags else "",
                 metadata_synced=True,
             )
-            self.logger.info(f"[LOCAL] DSMetaData created with ID: {ds_meta.id}")
+            db.session.flush()
+            self.logger.info(f"[LOCAL] DSMetaData staged with ID: {ds_meta.id}")
 
-            # Create DataSet
-            dataset = self.dataset_service.create(commit=False, user_id=current_user.id, ds_meta_data_id=ds_meta.id)
-            self.logger.info(f"[LOCAL] DataSet created with ID: {dataset.id}")
+            if resolved_kind == "pokehub":
+                from app.features.pokehub.models import PokehubDataset
 
-            # Create authors
+                dataset = PokehubDataset(
+                    user_id=current_user.id,
+                    ds_meta_data_id=ds_meta.id,
+                    dataset_kind="pokehub",
+                )
+                db.session.add(dataset)
+            else:
+                dataset = self.dataset_service.create(commit=False, user_id=current_user.id, ds_meta_data_id=ds_meta.id)
+            db.session.flush()
+            self.logger.info(f"[LOCAL] DataSet ({resolved_kind}) staged with ID: {dataset.id}")
+
             i = 0
             while True:
                 name = form.get(f"authors[{i}][name]")
@@ -1825,28 +1953,60 @@ class LocalDatasetService:
                 orcid = form.get(f"authors[{i}][orcid]")
 
                 self.author_service.create(
+                    commit=False,
                     ds_meta_data_id=ds_meta.id,
                     name=name,
                     affiliation=affiliation,
                     orcid=orcid,
                 )
-                self.logger.info(f"[LOCAL] Author #{i} added: {name}, {affiliation}, {orcid}")
+                self.logger.info(f"[LOCAL] Author #{i} staged: {name}, {affiliation}, {orcid}")
                 i += 1
 
-            # Commit to DB
+            if resolved_kind == "pokehub":
+                from app.features.pokehub.validators import validate_json
+
+                validators = {".json": validate_json}
+            else:
+                from app.features.flamapy.uvl_validator import validate_uvl
+
+                validators = {".uvl": validate_uvl}
+
+            ingest = CommonIngestService(self.logger, validators=validators)
+            ingest_result = ingest.ingest_from_temp_folder(ingest_root)
+
+            if not ingest_result.stage_path or not ingest_result.staged_paths:
+                reasons = "; ".join(f"{r.filename}: {r.reason}" for r in ingest_result.rejected)
+                raise ValueError(
+                    f"No se pudo importar ningún modelo válido. {reasons}"
+                    if reasons
+                    else "No se encontraron archivos de modelos válidos para importar."
+                )
+
+            self.logger.info(
+                f"[LOCAL] {len(ingest_result.staged_paths)} modelos listos en {ingest_result.stage_path} "
+                f"({len(ingest_result.rejected)} rechazados)"
+            )
+
+            try:
+                if resolved_kind == "pokehub":
+                    from app.features.pokehub.services import PokehubService
+
+                    pokehub_svc = self.pokehub_service or PokehubService()
+                    created_items = pokehub_svc.create_from_json_files(dataset, base_dir=ingest_result.stage_path)
+                else:
+                    created_items = self.feature_model_service.create_from_uvl_files(
+                        dataset, base_dir=ingest_result.stage_path
+                    )
+            finally:
+                shutil.rmtree(ingest_result.stage_path, ignore_errors=True)
+
+            if not created_items:
+                raise ValueError("No se pudo crear ningún modelo válido en el dataset.")
+
+            dataset.feature_model_count = len(created_items)
             db.session.commit()
-            self.logger.info(f"[LOCAL] Dataset {dataset.id} committed to DB")
 
-            ingest = UploadIngestService(self.logger)
-            ingest_root = temp_root or current_user.temp_folder()
-            stage_dir, staged_uvls = ingest.prepare_uvls(ingest_root)
-            self.logger.info(f"[LOCAL] {len(staged_uvls)} UVLs listos en {stage_dir}")
-
-            created_fms = self.feature_model_service.create_from_uvl_files(dataset, base_dir=stage_dir)
-            dataset.feature_model_count = len(created_fms)
-            db.session.commit()
-
-            return dataset, ds_meta, created_fms
+            return dataset, ds_meta, created_items, ingest_result
 
         except Exception as exc:
             db.session.rollback()

@@ -1,0 +1,140 @@
+<div class="row g-3 workbench-panels-grid align-items-start">
+    <div class="col-lg-7 col-12 workbench-uvl-row">
+        <div class="card panel-section" data-panel-key="uvl">
+            <div class="card-header py-2 px-3 panel-header">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <button type="button"
+                            class="btn btn-sm btn-icon btn-light panel-toggle"
+                            data-panel-target="uvl"
+                            data-bs-toggle="tooltip"
+                            title="Collapse / expand">
+                        <i class="ki-duotone ki-down fs-3 panel-toggle-icon"></i>
+                    </button>
+                    <img src="{{ url_for('static', filename='media/logos/uvl_logo.svg') }}"
+                         alt="UVL" class="panel-header-logo" height="30" width="auto" />
+                    <span class="text-muted small text-nowrap" id="workbench-uvl-size">
+                        {% if selected_file %}{{ selected_file.get_formatted_size() }}{% endif %}
+                    </span>
+                </div>
+                <div class="d-flex align-items-center gap-2 panel-header-actions flex-wrap">
+                    <button type="button" class="btn btn-sm btn-icon btn-light" id="workbench-copy-uvl"
+                            data-bs-toggle="tooltip" title="Copy UVL to clipboard">
+                        <i class="ki-duotone ki-copy fs-3"></i>
+                    </button>
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-icon btn-light dropdown-toggle" type="button"
+                                data-bs-toggle="dropdown" title="Export model">
+                            <i class="ki-duotone ki-file-down fs-3"><span class="path1"></span><span class="path2"></span></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end" id="workbench-export-menu">
+                            <li><a class="dropdown-item" href="#" data-export="uvl">UVL</a></li>
+                            <li><a class="dropdown-item" href="#" data-export="glencoe">Glencoe</a></li>
+                            <li><a class="dropdown-item" href="#" data-export="dimacs">DIMACS</a></li>
+                            <li><a class="dropdown-item" href="#" data-export="splot">SPLOT</a></li>
+                        </ul>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-light" id="workbench-export-latex"
+                            data-bs-toggle="tooltip" title="Export to LaTeX">
+                        <span class="small fw-semibold" style="font-family: serif; letter-spacing: 0.05em;">L<span style="font-size: 0.75em; vertical-align: 0.15em; margin: 0 -0.1em;">A</span>T<span style="font-size: 0.75em; vertical-align: -0.2em; margin: 0 -0.1em;">E</span>X</span>
+                    </button>
+
+
+                    <a href="{% if selected_file %}{{ ide_url(selected_file) }}{% else %}#{% endif %}"
+                       id="workbench-ide-link" target="_blank" rel="noopener"
+                       class="btn btn-sm btn-light d-inline-flex align-items-center"
+                       data-bs-toggle="tooltip" title="Open in Flamapy IDE">
+                        <span class="me-2 small">Open with</span>
+                        <img src="{{ url_for('static', filename='media/logos/flamapy_ide.svg') }}"
+                             alt="Flamapy IDE" style="height: 14px; width: auto;" />
+                    </a>
+                </div>
+            </div>
+            <div class="card-body p-0 panel-body position-relative">
+                <textarea id="uvlEditor" class="d-none">{% if uvl_content %}{{ uvl_content }}{% endif %}</textarea>
+                <div id="uvlSkeleton" class="uvl-skeleton {% if not selected_file %}d-none {% endif %}p-4">
+                    <span class="skeleton skeleton-line" style="width: 25%;"></span>
+                    <span class="skeleton skeleton-line" style="width: 55%; margin-left: 1rem;"></span>
+                    <span class="skeleton skeleton-line" style="width: 40%; margin-left: 2rem;"></span>
+                    <span class="skeleton skeleton-line" style="width: 70%; margin-left: 3rem;"></span>
+                    <span class="skeleton skeleton-line" style="width: 50%; margin-left: 4rem;"></span>
+                    <span class="skeleton skeleton-line" style="width: 60%; margin-left: 3rem;"></span>
+                    <span class="skeleton skeleton-line" style="width: 35%; margin-left: 2rem;"></span>
+                    <span class="skeleton skeleton-line" style="width: 20%;"></span>
+                    <span class="skeleton skeleton-line" style="width: 65%; margin-left: 1rem;"></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-5 col-12 workbench-factlabel-row">
+        <div class="card panel-section" data-panel-key="factlabel">
+            <div class="card-header py-2 px-3 panel-header">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <button type="button"
+                            class="btn btn-sm btn-icon btn-light panel-toggle"
+                            data-panel-target="factlabel"
+                            data-bs-toggle="tooltip"
+                            title="Collapse / expand">
+                        <i class="ki-duotone ki-down fs-3 panel-toggle-icon"></i>
+                    </button>
+                    <img src="{{ url_for('static', filename='media/logos/factlabel_logo.svg') }}"
+                         alt="FM Fact Label" class="panel-header-logo" height="30" width="auto" />
+                </div>
+                <div class="d-flex align-items-center gap-2 panel-header-actions flex-wrap">
+                    <div class="dropdown">
+                        <button type="button"
+                                class="btn btn-sm btn-icon btn-light"
+                                data-bs-toggle="dropdown"
+                                data-bs-auto-close="outside"
+                                title="Display options">
+                            <i class="ki-duotone ki-setting-2 fs-3">
+                                <span class="path1"></span><span class="path2"></span>
+                            </i>
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-end p-3" style="min-width: 220px;">
+                            <div class="form-check form-check-sm mb-2">
+                                <input class="form-check-input" type="checkbox" id="collapseZeroValues" checked>
+                                <label class="form-check-label small" for="collapseZeroValues">Collapse zero values</label>
+                            </div>
+                            <div class="form-check form-check-sm">
+                                <input class="form-check-input" type="checkbox" id="collapseSubProperties" checked>
+                                <label class="form-check-label small" for="collapseSubProperties">Collapse sub-properties</label>
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button"
+                            id="workbench-factlabel-download"
+                            class="btn btn-sm btn-icon btn-light"
+                            data-bs-toggle="tooltip" title="Download SVG">
+                        <i class="ki-duotone ki-file-down fs-3">
+                            <span class="path1"></span><span class="path2"></span>
+                        </i>
+                    </button>
+                    <a href="{% if selected_file %}{{ factlabel_url(selected_file) }}{% else %}#{% endif %}"
+                       id="workbench-factlabel-external"
+                       target="_blank" rel="noopener"
+                       class="btn btn-sm btn-light d-inline-flex align-items-center"
+                       data-bs-toggle="tooltip" title="Open FactLabel in new tab">
+                        <span class="me-2 small">Open with</span>
+                        <img src="{{ url_for('static', filename='media/logos/factlabel_logo.svg') }}"
+                             alt="FM Fact Label" style="height: 14px; width: auto;" />
+                    </a>
+                </div>
+            </div>
+            <div class="card-body panel-body">
+                <div id="FMFactLabelWrapper" class="w-100 position-relative">
+                    <svg id="FMFactLabelChart" class="chart w-100" preserveAspectRatio="xMinYMin meet"></svg>
+                    <div id="factLabelSkeleton" class="factlabel-skeleton {% if not selected_file %}d-none{% endif %}">
+                        <span class="skeleton skeleton-line xl mb-3" style="width: 50%;"></span>
+                        <span class="skeleton skeleton-line" style="width: 80%;"></span>
+                        <span class="skeleton skeleton-line" style="width: 65%;"></span>
+                        <span class="skeleton skeleton-block mt-3" style="height: 140px;"></span>
+                        <span class="skeleton skeleton-line mt-3" style="width: 70%;"></span>
+                        <span class="skeleton skeleton-line" style="width: 55%;"></span>
+                        <span class="skeleton skeleton-block mt-3" style="height: 100px;"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

@@ -151,11 +151,11 @@ class StatisticsService(BaseService):
     def increment_feature_models_viewed(self) -> int:
         return self.repository.increment_feature_models_viewed()
 
-    def increment_datasets_downloaded(self) -> int:
-        return self.repository.increment_datasets_downloaded()
+    def increment_datasets_downloaded(self, amount: int = 1, *, commit: bool = True) -> int:
+        return self.repository.increment_datasets_downloaded(amount, commit=commit)
 
-    def increment_feature_models_downloaded(self) -> int:
-        return self.repository.increment_feature_models_downloaded()
+    def increment_feature_models_downloaded(self, amount: int = 1, *, commit: bool = True) -> int:
+        return self.repository.increment_feature_models_downloaded(amount, commit=commit)
 
     # Consultation methods
     def get_datasets_viewed(self) -> int:

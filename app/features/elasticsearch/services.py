@@ -77,7 +77,17 @@ class ElasticsearchService:
                             "type": {"type": "keyword"},
                             "title": {"type": "text", "analyzer": "custom_text_analyzer"},
                             "filename": {"type": "text", "analyzer": "custom_filename_analyzer"},
+                            "publication_type": {
+                                "type": "text",
+                                "fields": {"keyword": {"type": "keyword"}},
+                            },
+                            "tags": {
+                                "type": "text",
+                                "analyzer": "custom_text_analyzer",
+                                "fields": {"keyword": {"type": "keyword"}},
+                            },
                             "created_at": {"type": "date"},
+                            "published_at": {"type": "date"},
                             "doi": {"type": "keyword"},
                             "authors": {
                                 "type": "nested",
@@ -99,6 +109,10 @@ class ElasticsearchService:
                             "likes": {"type": "integer"},
                             "dislikes": {"type": "integer"},
                             "net_likes": {"type": "integer"},
+                            "download_count": {"type": "integer"},
+                            "downloads": {"type": "integer"},
+                            "view_count": {"type": "integer"},
+                            "views": {"type": "integer"},
                         }
                     },
                 },
@@ -154,6 +168,7 @@ class ElasticsearchService:
         publication_type=None,
         sorting="newest",
         tags=None,
+        author=None,
         date_from=None,
         date_to=None,
         features_min=None,
@@ -190,8 +205,26 @@ class ElasticsearchService:
             if publication_type:
                 filter_clauses.append({"term": {"publication_type.keyword": publication_type}})
 
+            if isinstance(tags, str):
+                tags = [t.strip() for t in tags.split(",") if t.strip()]
+
             if tags:
-                filter_clauses.append({"terms": {"tags.keyword": tags}})
+                clean_tags = [t.strip() for t in tags if isinstance(t, str) and t.strip()]
+                if clean_tags:
+                    filter_clauses.append(
+                        {
+                            "bool": {
+                                "should": [
+                                    {"term": {"tags.keyword": {"value": tag, "case_insensitive": True}}}
+                                    for tag in clean_tags
+                                ],
+                                "minimum_should_match": 1,
+                            }
+                        }
+                    )
+
+            if author and isinstance(author, str) and author.strip():
+                filter_clauses.append(self._author_filter(author.strip()))
 
             if date_from or date_to:
                 filter_clauses.extend(self._date_range_filter(date_from, date_to))
@@ -216,7 +249,7 @@ class ElasticsearchService:
 
             if year is not None:
                 filter_clauses.append(
-                    {"range": {"created_at": {"gte": f"{year}-01-01T00:00:00Z", "lte": f"{year}-12-31T23:59:59Z"}}}
+                    {"range": {"published_at": {"gte": f"{year}-01-01T00:00:00Z", "lte": f"{year}-12-31T23:59:59Z"}}}
                 )
 
             if only_with_authors:
@@ -254,14 +287,50 @@ class ElasticsearchService:
             raise
 
     @staticmethod
+    def _author_filter(author: str) -> dict:
+        orcid_candidate = author
+        for prefix in ("https://orcid.org/", "http://orcid.org/"):
+            if orcid_candidate.lower().startswith(prefix):
+                orcid_candidate = orcid_candidate[len(prefix) :].strip()
+                break
+
+        return {
+            "nested": {
+                "path": "authors",
+                "query": {
+                    "bool": {
+                        "should": [
+                            {"match": {"authors.name": {"query": author, "operator": "and", "fuzziness": "AUTO"}}},
+                            {
+                                "match": {
+                                    "authors.affiliation": {"query": author, "operator": "and", "fuzziness": "AUTO"}
+                                }
+                            },
+                            {"term": {"authors.orcid": {"value": orcid_candidate, "case_insensitive": True}}},
+                            {
+                                "wildcard": {
+                                    "authors.orcid": {
+                                        "value": f"*{orcid_candidate}*",
+                                        "case_insensitive": True,
+                                    }
+                                }
+                            },
+                        ],
+                        "minimum_should_match": 1,
+                    }
+                },
+            }
+        }
+
+    @staticmethod
     def _date_range_filter(date_from, date_to):
         try:
-            created_at = {}
+            published_at = {}
             if date_from:
-                created_at["gte"] = datetime.strptime(date_from, "%Y-%m-%d").strftime("%Y-%m-%dT00:00:00Z")
+                published_at["gte"] = datetime.strptime(date_from, "%Y-%m-%d").strftime("%Y-%m-%dT00:00:00Z")
             if date_to:
-                created_at["lte"] = datetime.strptime(date_to, "%Y-%m-%d").strftime("%Y-%m-%dT23:59:59Z")
-            return [{"range": {"created_at": created_at}}] if created_at else []
+                published_at["lte"] = datetime.strptime(date_to, "%Y-%m-%d").strftime("%Y-%m-%dT23:59:59Z")
+            return [{"range": {"published_at": published_at}}] if published_at else []
         except ValueError as e:
             logger.warning("Invalid date format received: from=%s, to=%s. Error: %s", date_from, date_to, e)
             return []
@@ -271,11 +340,12 @@ class ElasticsearchService:
         """Formats an Elasticsearch hit with human-readable dates and sizes."""
         source = hit["_source"]
 
-        if "created_at" in source:
-            try:
-                source["created_at"] = datetime.fromisoformat(source["created_at"]).strftime("%d %b %Y, %H:%M")
-            except Exception:
-                pass
+        for field in ("created_at", "published_at"):
+            if field in source:
+                try:
+                    source[field] = datetime.fromisoformat(source[field]).strftime("%d %b %Y, %H:%M")
+                except Exception:
+                    pass
 
         if "total_size_in_bytes" in source:
             source["total_size_in_human_format"] = ElasticsearchService._human_readable_size(

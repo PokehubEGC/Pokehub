@@ -1,0 +1,101 @@
+name: Prepare test environment (app + Selenium)
+description: >
+  Installs dependencies, builds assets, creates and seeds the web database and
+  starts the Flask server on localhost:5000 so the Selenium (e2e) tests can run
+  against it with a local Chrome (WORKING_DIR="").
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.13'
+        cache: 'pip'
+        cache-dependency-path: pyproject.toml
+
+    - name: Set up Node
+      uses: actions/setup-node@v5
+      with:
+        node-version: '22'
+        cache: 'npm'
+
+    - name: Install Python dependencies (pinned in pyproject.toml)
+      shell: bash
+      run: |
+        python -m pip install --upgrade pip
+        pip install --pre .
+        pip install -e ./rosemary
+        # The generator feature pulls its feature-model generator from a
+        # vendored source tree; pytest imports Params from it directly.
+        pip install --no-cache-dir -e ./app/features/generator/vendor
+
+    - name: Install browser and virtual display
+      shell: bash
+      run: |
+        sudo apt-get update
+        # Chrome is preinstalled on ubuntu-24.04; xvfb gives it a display.
+        sudo apt-get install -y --no-install-recommends xvfb
+        google-chrome --version
+
+    - name: Build front-end assets
+      shell: bash
+      run: |
+        npm ci
+        rosemary webpack:compile
+
+    - name: Resolve the "elasticsearch" host used by the app
+      shell: bash
+      run: echo "127.0.0.1 elasticsearch" | sudo tee -a /etc/hosts
+
+    - name: Create databases (web app DB + pytest DB)
+      # pytest drops and recreates every table of MARIADB_TEST_DATABASE, so the
+      # web server must use a different, seeded database (MARIADB_DATABASE).
+      shell: bash
+      run: |
+        python - <<'PY'
+        import os
+        import pymysql
+
+        conn = pymysql.connect(
+            host=os.environ["MARIADB_HOSTNAME"],
+            port=int(os.environ["MARIADB_PORT"]),
+            user="root",
+            password=os.environ["MARIADB_ROOT_PASSWORD"],
+        )
+        with conn.cursor() as cur:
+            for db in (os.environ["MARIADB_DATABASE"], os.environ["MARIADB_TEST_DATABASE"]):
+                cur.execute(f"CREATE DATABASE IF NOT EXISTS `{db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+                cur.execute(f"GRANT ALL PRIVILEGES ON `{db}`.* TO '{os.environ['MARIADB_USER']}'@'%'")
+            cur.execute("FLUSH PRIVILEGES")
+        conn.commit()
+        PY
+
+    - name: Migrate, seed and index the web app database
+      shell: bash
+      env:
+        FLASK_ENV: development
+        SERVER_NAME: localhost:5000
+      run: |
+        flask db upgrade
+        rosemary db:seed -y
+        rosemary elasticsearch:reset
+        rosemary factlabel:generate
+
+    - name: Start the web server on localhost:5000
+      shell: bash
+      env:
+        FLASK_ENV: development
+        SERVER_NAME: localhost:5000
+      run: |
+        nohup flask run --host=0.0.0.0 --port=5000 > flask_server.log 2>&1 &
+        for i in $(seq 1 60); do
+          if curl -fsS -o /dev/null http://localhost:5000/login; then
+            echo "Web server is up"
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "Web server did not start in time" >&2
+        cat flask_server.log >&2
+        exit 1

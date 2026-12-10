@@ -355,8 +355,6 @@ class ZenodoService:
         Returns:
             dict: The response in JSON format with the details of the updated deposition.
         """
-
-        # Step 1: Change the deposition to an editable draft
         edit_url = f"{self.ZENODO_API_URL}/{deposition_id}/actions/edit"
         logger.info(f"Zenodo edit URL: {edit_url}")
         edit_response = self._request(
@@ -373,7 +371,13 @@ class ZenodoService:
             unavailable_message="Zenodo is currently unavailable.",
         )
 
-        # Step 2: Update the deposition metadata
+        if not isinstance(metadata, dict) and hasattr(metadata, "ds_meta_data"):
+            metadata = {
+                "title": metadata.ds_meta_data.title,
+                "description": metadata.ds_meta_data.description,
+                "upload_type": "dataset",
+            }
+
         data = {"metadata": metadata}
         update_url = f"{self.ZENODO_API_URL}/{deposition_id}"
         logger.info(f"Zenodo update URL: {update_url}")
@@ -391,10 +395,7 @@ class ZenodoService:
             failure_message="Failed to update deposition",
             unavailable_message="Zenodo is currently unavailable.",
         )
-
-        # Step 3: Re-publish deposition
         self.publish_deposition(deposition_id=deposition_id)
-
         return update_response.json()
 
     def get_deposition(self, deposition_id: int) -> dict:
@@ -465,7 +466,6 @@ class ZenodoService:
         version_doi = (deposition.get("doi") or "").strip()
         if concept_recid and "/" in version_doi:
             prefix, _, suffix = version_doi.partition("/")
-            # Zenodo suffixes look like "zenodo.<recid>"; keep the same shape.
             namespace = suffix.rpartition(".")[0]
             if namespace:
                 return ZenodoService._fit_concept_doi(f"{prefix}/{namespace}.{concept_recid}")
@@ -567,19 +567,11 @@ class ZenodoDatasetService:
             deposition = self.zenodo_service.create_new_deposition(dataset, anonymous=anonymous)
             deposition_id = deposition.get("id")
             self.logger.info(f"[ZENODO] Deposition created with ID: {deposition_id}")
-
-            # Persist deposition_id in DB
             self.dataset_service.update_dsmetadata(ds_meta.id, deposition_id=deposition_id)
-
-            # Build ZIP
             zip_path = self.dataset_service.zip_dataset(dataset)
             self.logger.info(f"[ZENODO] Dataset zipped at path: {zip_path}")
-
-            # Upload ZIP
             self.zenodo_service.upload_zip(dataset, deposition_id, zip_path)
             self.logger.info(f"[ZENODO] ZIP uploaded for deposition {deposition_id}")
-
-            # Publish deposition
             self.zenodo_service.publish_deposition(deposition_id)
             doi = self.zenodo_service.get_doi(deposition_id)
 
@@ -587,13 +579,9 @@ class ZenodoDatasetService:
                 self.dataset_service.update_dsmetadata(ds_meta.id, dataset_doi=doi)
                 dataset = self.dataset_service.get_by_id(dataset.id)
                 self.logger.info(f"[ZENODO] Dataset {dataset.id} published with DOI: {doi}")
-                # Concept DOI: the permanent handle of the lineage. Best effort,
-                # the record is already published if Zenodo does not return it.
                 self.dataset_service.resolve_and_store_concept_doi(dataset, self.zenodo_service, deposition_id)
             else:
                 self.logger.warning(f"[ZENODO] No DOI received for deposition {deposition_id}")
-
-            # Cleanup temporal
             shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
 
             return doi

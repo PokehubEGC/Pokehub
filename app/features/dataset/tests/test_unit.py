@@ -11,7 +11,7 @@ import pytz
 from werkzeug.datastructures import MultiDict
 
 from app.features.dataset import routes as dataset_routes
-from app.features.dataset.models import DataSet
+from app.features.dataset.models import DataSet, DSMetaData
 from app.features.dataset.services import DatasetMetadataValidationError, DataSetService
 
 pytestmark = pytest.mark.unit
@@ -459,3 +459,132 @@ def test_transfer_migration_downgrade_drops_the_table_without_dropping_its_index
 
     op.drop_table.assert_called_once_with("dataset_transfer_request")
     assert op.drop_index.call_args_list == []
+
+
+# --- Popularity & download metrics ---------------------------------------
+
+
+def test_dataset_download_and_view_count_methods():
+    dataset = DataSet()
+    dataset.id = 42
+
+    with (
+        patch("app.features.dataset.models.DSDownloadRecord") as mock_dl,
+        patch("app.features.dataset.models.DSViewRecord") as mock_view,
+    ):
+        mock_dl.query.filter_by.return_value.count.return_value = 5
+        mock_view.query.filter_by.return_value.count.return_value = 12
+
+        assert dataset.get_download_count() == 5
+        assert dataset.get_view_count() == 12
+
+        mock_dl.query.filter_by.assert_called_once_with(dataset_id=42)
+        mock_view.query.filter_by.assert_called_once_with(dataset_id=42)
+
+
+def test_dataset_to_dict_includes_download_and_view_counts():
+    dataset = DataSet()
+    dataset.id = 10
+    dataset.created_at = datetime(2026, 1, 1, tzinfo=pytz.utc)
+    dataset.ds_meta_data = MagicMock(
+        title="Test Dataset",
+        description="A test",
+        authors=[],
+        publication_type=None,
+        publication_doi=None,
+        dataset_doi=None,
+        dataset_concept_doi=None,
+        metadata_synced=True,
+        tags=None,
+    )
+    dataset.dataset_version = 1
+    dataset.dataset_origin_id = None
+    dataset.feature_models = []
+
+    with (
+        patch.object(dataset, "get_download_count", return_value=7) as mock_get_download_count,
+        patch.object(dataset, "get_view_count", return_value=15) as mock_get_view_count,
+        patch.object(dataset, "get_uvlhub_doi", return_value="http://uvlhub.io/dataset/10"),
+        patch.object(dataset, "get_zenodo_url", return_value=None),
+        patch.object(dataset, "get_file_total_size", return_value=0),
+        patch.object(dataset, "get_file_total_size_for_human", return_value="0 bytes"),
+    ):
+        d = dataset.to_dict()
+
+    assert d["download_count"] == 7
+    assert d["downloads"] == 7
+    assert d["view_count"] == 15
+    assert d["views"] == 15
+    assert d["download"] == "/dataset/download/10"
+    mock_get_download_count.assert_called_once()
+    mock_get_view_count.assert_called_once()
+
+
+def test_update_dataset_metrics():
+    from app.features.elasticsearch.utils import update_dataset_metrics
+
+    # Case 1: dataset without DOI is skipped
+    ds_no_doi = MagicMock()
+    ds_no_doi.ds_meta_data.dataset_doi = None
+    update_dataset_metrics(ds_no_doi)
+
+    # Case 2: dataset with DOI updates Elasticsearch
+    ds = MagicMock(id=12)
+    ds.ds_meta_data.dataset_doi = "10.1234/test"
+    ds.get_download_count.return_value = 8
+    ds.get_view_count.return_value = 20
+
+    with patch("app.features.elasticsearch.services.ElasticsearchService") as mock_es_cls:
+        mock_es = MagicMock()
+        mock_es.index_name = "search_index"
+        mock_es_cls.return_value = mock_es
+
+        update_dataset_metrics(ds)
+
+        mock_es.es.update.assert_called_once_with(
+            index="search_index",
+            id="dataset-12",
+            doc={
+                "download_count": 8,
+                "downloads": 8,
+                "view_count": 20,
+                "views": 20,
+            },
+            refresh=True,
+        )
+
+
+def test_get_dataset_stats_service():
+    service = DataSetService()
+    mock_ds = MagicMock(id=99)
+    service.get_or_404 = MagicMock(return_value=mock_ds)
+    service.dsdownloadrecord_repository.count_by_dataset = MagicMock(return_value=3)
+    service.dsviewrecord_repository.count_by_dataset = MagicMock(return_value=10)
+    service.dsdownloadrecord_repository.get_monthly_downloads_by_dataset = MagicMock(return_value={"2026-01": 3})
+    service.dsviewrecord_repository.get_monthly_views_by_dataset = MagicMock(return_value={"2026-01": 10})
+
+    stats = service.get_dataset_stats(99)
+
+    assert stats["dataset_id"] == 99
+    assert stats["total_downloads"] == 3
+    assert stats["total_views"] == 10
+    assert stats["downloads"] == 3
+    assert stats["views"] == 10
+    assert stats["downloads_per_month"] == {"2026-01": 3}
+    assert stats["views_per_month"] == {"2026-01": 10}
+
+
+def test_published_at_is_set_when_doi_is_assigned_and_cleared_on_draft():
+    meta = DSMetaData(title="t", description="d")
+    assert meta.published_at is None
+
+    meta.dataset_doi = "10.1234/abc"
+    first = meta.published_at
+    assert first is not None
+
+    # Re-assigning a DOI must not move the original publication date.
+    meta.dataset_doi = "10.1234/abc-2"
+    assert meta.published_at == first
+
+    meta.dataset_doi = None
+    assert meta.published_at is None

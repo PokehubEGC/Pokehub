@@ -2,6 +2,8 @@ import hashlib
 import os
 import re
 import shutil
+import tempfile
+import unicodedata
 import uuid
 import zipfile
 from pathlib import Path
@@ -14,12 +16,14 @@ from werkzeug.utils import secure_filename
 
 from app.features.auth.models import User
 from app.features.dataset.models import DataSet
+from app.features.flamapy.uvl_validator import validate_uvl
 from app.features.hubfile.models import Hubfile, HubfileViewRecord
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
     HubfileRepository,
     HubfileViewRecordRepository,
 )
+from app.features.hubfile.zip_processor import ZipBudget, process_zip
 from app.features.statistics.services import StatisticsService
 
 UUID_PREFIX_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_")
@@ -41,14 +45,19 @@ class HubfileService(BaseService):
 
         hubfile_user = self.get_owner_user_by_hubfile(hubfile)
         hubfile_dataset = self.get_dataset_by_hubfile(hubfile)
-        working_dir = os.getenv("WORKING_DIR")
+        working_dir = os.getenv("WORKING_DIR", "")
+        subdir = (
+            hubfile_dataset.storage_subdirectory()
+            if hubfile_dataset is not None and hasattr(hubfile_dataset, "storage_subdirectory")
+            else ("json" if (hubfile.name and hubfile.name.lower().endswith(".json")) else "uvl")
+        )
 
         path = os.path.join(
             working_dir,
             "uploads",
             f"user_{hubfile_user.id}",
             f"dataset_{hubfile_dataset.id}",
-            "uvl",
+            subdir,
             *(hubfile.directory_path.split("/") if hubfile.directory_path else ()),
             hubfile.name,
         )
@@ -59,7 +68,7 @@ class HubfileService(BaseService):
         return self.repository.get_by_ids(ids)
 
     def create_from_file(
-        self, feature_model_id: int, dataset_id: int, filepath: str, directory_path: str = ""
+        self, feature_model_id: int | None, dataset_id: int, filepath: str, directory_path: str = ""
     ) -> Hubfile:
         """Create a Hubfile from a .uvl file already placed in the destination directory.
 
@@ -125,8 +134,7 @@ class HubfileDownloadRecordService(BaseService):
     def create_new_record(self, hubfile: Hubfile, user_cookie: str) -> Hubfile:
         return self.repository.create_new_record(hubfile, user_cookie)
 
-    def create_cookie(self, hubfile: Hubfile):
-
+    def create_cookie(self, hubfile: Hubfile) -> str:
         user_cookie = request.cookies.get("file_download_cookie")
         if not user_cookie:
             user_cookie = str(uuid.uuid4())
@@ -137,6 +145,18 @@ class HubfileDownloadRecordService(BaseService):
             self.create_new_record(hubfile=hubfile, user_cookie=user_cookie)
             self.statistics_service.increment_feature_models_downloaded()
 
+        return user_cookie
+
+    def record_downloads(self, hubfiles: list[Hubfile], *, commit: bool = True) -> str:
+        user_cookie = request.cookies.get("file_download_cookie") or str(uuid.uuid4())
+        new_count = 0
+        for hubfile in hubfiles:
+            if not self.the_record_exists(hubfile, user_cookie):
+                self.repository.create_new_record(hubfile, user_cookie, commit=False)
+                new_count += 1
+
+        if new_count:
+            self.statistics_service.increment_feature_models_downloaded(new_count, commit=commit)
         return user_cookie
 
 
@@ -233,11 +253,13 @@ class UploadIngestService:
 
     # -------- public -------- #
 
-    def prepare_uvls(self, temp_root: str) -> Tuple[str, List[str]]:
-        """Stage every uploaded UVL under ``_uvl_stage`` preserving the folder
-        structure found inside uploaded ZIPs. Loose (individually attached)
-        files land at the stage root."""
-        stage_dir = str(Path(temp_root) / "_uvl_stage")
+    def prepare_files(self, temp_root: str, extension: str = ".uvl") -> Tuple[str, List[str]]:
+        """Stage every uploaded file with ``extension`` under a stage directory,
+        preserving the folder structure found inside uploaded ZIPs. Loose
+        (individually attached) files land at the stage root."""
+        ext_clean = extension if extension.startswith(".") else f".{extension}"
+        stage_name = "_uvl_stage" if ext_clean == ".uvl" else f"_{ext_clean.lstrip('.')}_stage"
+        stage_dir = str(Path(temp_root) / stage_name)
         extract_root = str(Path(temp_root) / "_extracted_zips")
 
         # Previous cleanup.
@@ -256,8 +278,8 @@ class UploadIngestService:
         # (relative_dir, source_path) pairs.
         sources: List[Tuple[str, Path]] = []
 
-        # 1) Loose .uvl files sitting directly in temp_root -> dataset root.
-        for p in Path(temp_root).rglob("*.uvl"):
+        # 1) Loose files sitting directly in temp_root -> dataset root.
+        for p in Path(temp_root).rglob(f"*{ext_clean}"):
             if not p.is_file():
                 continue
             if str(p).startswith(extract_root) or str(p).startswith(stage_dir):
@@ -272,14 +294,14 @@ class UploadIngestService:
             subdir.mkdir(parents=True, exist_ok=True)
             self._safe_extract_zip(zp, str(subdir))
 
-            zip_uvls = [p for p in subdir.rglob("*.uvl") if p.is_file()]
-            rel_dirs = [self._sanitize_rel_dir(str(p.parent.relative_to(subdir))) for p in zip_uvls]
+            zip_files = [p for p in subdir.rglob(f"*{ext_clean}") if p.is_file()]
+            rel_dirs = [self._sanitize_rel_dir(str(p.parent.relative_to(subdir))) for p in zip_files]
             wrapper = self._strip_common_root(rel_dirs)
-            for p, rel_dir in zip(zip_uvls, rel_dirs):
+            for p, rel_dir in zip(zip_files, rel_dirs):
                 if wrapper and (rel_dir == wrapper or rel_dir.startswith(wrapper + "/")):
                     rel_dir = rel_dir[len(wrapper) :].lstrip("/")
                 sources.append((rel_dir, p))
-            self.logger.info(f"[INGEST] Extracted {zp}: {len(zip_uvls)} UVLs (wrapper={wrapper})")
+            self.logger.info(f"[INGEST] Extracted {zp}: {len(zip_files)} {ext_clean} files (wrapper={wrapper})")
 
         # 3) Deduplicate by (relative_path, hash) and stage keeping the folders.
         seen = set()
@@ -306,7 +328,121 @@ class UploadIngestService:
             staged_paths.append(str(dest))
 
         if not staged_paths:
-            raise ValueError("No .uvl files were found after processing the uploaded zips and loose files.")
+            raise ValueError(f"No {ext_clean} files were found after processing the uploaded zips and loose files.")
 
-        self.logger.info(f"[INGEST] UVLs in staging: {len(staged_paths)} (dir: {stage_dir})")
+        self.logger.info(f"[INGEST] {ext_clean} files in staging: {len(staged_paths)} (dir: {stage_dir})")
         return stage_dir, sorted(staged_paths)
+
+    def _prepare_models(
+        self,
+        temp_root: str,
+        *,
+        extension: str,
+        validator,
+        stage_prefix: str,
+        format_label: str,
+    ) -> tuple[str, list[str]]:
+        """Stage loose files and secure-ZIP candidates for a specific format."""
+        ext_lower = extension.lower() if extension.startswith(".") else f".{extension.lower()}"
+        root = Path(temp_root)
+        root.mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix=stage_prefix, dir=root))
+        seen = set()
+        folders = {}
+        files = set()
+        staged = []
+        rejected = []
+        budget = ZipBudget()
+
+        def stage_file(source: Path, relative: Path) -> None:
+            relative = relative.with_suffix(ext_lower)
+            with source.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            key_parts = tuple(unicodedata.normalize("NFC", part).casefold() for part in relative.parts)
+            identity = (key_parts, digest)
+            if identity in seen:
+                return
+
+            parent = stage
+            for index, name in enumerate(relative.parts[:-1], start=1):
+                key = key_parts[:index]
+                if key in files:
+                    raise ValueError(f"Conflicting file and directory in staged models: {relative.as_posix()}")
+                parent = folders.setdefault(key, parent / name)
+            if key_parts in folders:
+                raise ValueError(f"Conflicting file and directory in staged models: {relative.as_posix()}")
+
+            parent.mkdir(parents=True, exist_ok=True)
+            index = 0
+            name = relative.name
+            key = key_parts
+            while key in files or key in folders:
+                index += 1
+                suffix = f"_{digest[:8]}" if index == 1 else f"_{digest[:8]}_{index}"
+                name = relative.with_stem(relative.stem + suffix).name
+                key = (*key_parts[:-1], unicodedata.normalize("NFC", name).casefold())
+            target = parent / name
+            with target.open("xb") as output, source.open("rb") as stream:
+                seen.add(identity)
+                files.add(key)
+                shutil.copyfileobj(stream, output)
+            staged.append(str(target))
+
+        try:
+            for source in sorted(root.rglob("*")):
+                first = source.relative_to(root).parts[0]
+                if (
+                    first in {"_uvl_stage", "_json_stage", "_extracted_zips"}
+                    or first.startswith("_uvl_stage_")
+                    or first.startswith("_json_stage_")
+                ):
+                    continue
+                if source.is_file() and source.suffix.lower() == ext_lower:
+                    stage_file(source, Path(self._strip_uuid_prefix(source.name)))
+
+            for archive in sorted(root.iterdir()):
+                if not archive.is_file() or archive.suffix.lower() != ".zip":
+                    continue
+                with process_zip(
+                    archive, extensions={ext_lower}, validator=validator, strip_wrapper=True, budget=budget
+                ) as result:
+                    for candidate in result.accepted:
+                        stage_file(candidate.local_path, Path(candidate.relative_path))
+                    for failure in result.rejected:
+                        reasons = " ".join(diagnostic.message for diagnostic in failure.diagnostics)
+                        rejected.append(f"{failure.original_path}: {reasons}")
+
+            if rejected:
+                raise ValueError(f"ZIP contains rejected {format_label} models. " + "; ".join(rejected))
+            if not staged:
+                raise ValueError(f"No {ext_lower} files were found after processing the uploaded zips and loose files.")
+            self.logger.info("[INGEST] %ss staged: %s", format_label, len(staged))
+            return str(stage), sorted(staged)
+        except BaseException as error:
+            try:
+                shutil.rmtree(stage)
+            except Exception:
+                error.add_note(f"{format_label} staging directory cleanup also failed.")
+            raise
+
+    def prepare_uvls(self, temp_root: str) -> tuple[str, list[str]]:
+        """Return a stage containing only persistable UVL files. The caller owns cleanup."""
+        return self._prepare_models(
+            temp_root,
+            extension=".uvl",
+            validator=validate_uvl,
+            stage_prefix="_uvl_stage_",
+            format_label="UVL",
+        )
+
+    def prepare_jsons(self, temp_root: str) -> Tuple[str, List[str]]:
+        """Return a stage containing only validated Pokéhub JSON files using the secure ZIP processor."""
+        from app.features.pokehub.validators import validate_json
+
+        return self._prepare_models(
+            temp_root,
+            extension=".json",
+            validator=validate_json,
+            stage_prefix="_json_stage_",
+            format_label="JSON",
+        )

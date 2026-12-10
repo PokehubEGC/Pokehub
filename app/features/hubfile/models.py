@@ -27,13 +27,13 @@ class Hubfile(db.Model):
     directory_path = db.Column(db.String(255), nullable=False, default="", server_default="")
     checksum = db.Column(db.String(120), nullable=False)
     size = db.Column(db.Integer, nullable=False)
-    feature_model_id = db.Column(db.Integer, db.ForeignKey("feature_model.id"), nullable=False)
+    feature_model_id = db.Column(db.Integer, db.ForeignKey("feature_model.id"), nullable=True)
     # Generic anchor: a hubfile belongs to its dataset (the container) directly.
     # feature_model_id is kept as the UVL-domain grouping link.
     dataset_id = db.Column(db.Integer, db.ForeignKey("datasets.id"), nullable=False, index=True)
 
     feature_model = db.relationship("FeatureModel", back_populates="hubfiles")
-    dataset = db.relationship("DataSet")
+    dataset = db.relationship("DataSet", backref=db.backref("hubfiles", lazy=True, cascade="all, delete-orphan"))
 
     def get_formatted_size(self):
         from app.features.dataset.services import SizeService
@@ -68,15 +68,27 @@ class Hubfile(db.Model):
 
     def get_full_path(self) -> str:
         segments = tuple(self.directory_path.split("/")) if self.directory_path else ()
+        subdir = "uvl"
+        if self.dataset is not None and hasattr(self.dataset, "storage_subdirectory"):
+            subdir = self.dataset.storage_subdirectory()
+        elif self.name and self.name.lower().endswith(".json"):
+            subdir = "json"
+        user_id = self.dataset.user_id if self.dataset is not None else self.get_owner_user().id
         return os.path.join(
             os.getenv("WORKING_DIR", ""),
             "uploads",
-            f"user_{self.dataset.user_id}",
+            f"user_{user_id}",
             f"dataset_{self.dataset_id}",
-            "uvl",
+            subdir,
             *segments,
             self.name,
         )
+
+    def is_readable_by(self, user) -> bool:
+        dataset = self.dataset
+        if dataset.ds_meta_data and dataset.ds_meta_data.dataset_doi:
+            return True
+        return user.is_authenticated and user.id == dataset.user_id
 
     def public_raw_url(self) -> str:
         """Build the public, percent-encoded raw URL for this file (https outside
@@ -107,6 +119,13 @@ class Hubfile(db.Model):
 
     def __repr__(self):
         return f"<Hubfile id={self.id}, name={self.name}>"
+
+
+class ModelCartItem(db.Model):
+    __tablename__ = "model_cart_item"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
+    file_id = db.Column(db.Integer, db.ForeignKey("hubfiles.id", ondelete="CASCADE"), primary_key=True)
 
 
 class HubfileViewRecord(db.Model):

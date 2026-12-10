@@ -1,0 +1,52 @@
+{% extends "base_template.html" %}
+{% set title = "Recovery codes" %}
+
+{% block breadcrumb %}
+<ol class="breadcrumb text-muted fs-6 fw-semibold">
+    <li class="breadcrumb-item"><a href="/">Home</a></li>
+    <li class="breadcrumb-item"><a href="{{ url_for('profile.edit_profile') }}">Edit profile</a></li>
+    <li class="breadcrumb-item text-muted">Recovery codes</li>
+</ol>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8 col-lg-6">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title fw-bold">Recovery codes</h3>
+            </div>
+            <div class="card-body">
+                {% if recovery_codes is defined %}
+                    <div class="alert alert-warning">
+                        Save these codes somewhere secure, separate from your phone. Each code can be used once instead of
+                        an authenticator code after entering your password. They will not be shown again.
+                    </div>
+                    <pre class="border rounded p-3 font-monospace" id="recovery-codes">{{ recovery_codes | join('\n') }}</pre>
+                    <p class="text-muted">Any previous recovery codes are no longer valid. Copy or print these before leaving.</p>
+                    <a href="{{ url_for('profile.edit_profile') }}" class="btn btn-primary">I've saved my codes</a>
+                {% else %}
+                    <p>Generate a new set of recovery codes. All previous codes will become invalid.</p>
+                    <p>Confirm this action with a current code from your authenticator app.</p>
+                    <form method="post" action="{{ url_for('profile.recovery_codes') }}" novalidate>
+                        {{ form.hidden_tag() }}
+                        <div class="mb-4">
+                            {{ form.code.label(class="form-label fw-semibold") }}
+                            {{ form.code(class="form-control", placeholder="123456", value="") }}
+                            {% for message in form.code.errors %}
+                                <div class="text-danger small mt-1">{{ message }}</div>
+                            {% endfor %}
+                        </div>
+                        {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+                        {{ form.submit(class="btn btn-primary", value="Generate recovery codes") }}
+                        <a href="{{ url_for('profile.edit_profile') }}" class="text-muted ms-3">Cancel</a>
+                    </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{# Do not expose authentication credentials to third-party scripts. #}
+{% block external_scripts %}{% endblock %}
