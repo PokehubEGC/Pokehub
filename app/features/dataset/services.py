@@ -644,24 +644,33 @@ class DataSetService(BaseService):
         elif not (file_storage and file_storage.filename and file_storage.filename.lower().endswith(".uvl")):
             raise DatasetMetadataValidationError("A .uvl file is required.")
 
-        # The clone is committed before Zenodo is touched (the file ingest needs
-        # a real dataset id on disk), so every failure past this point has to
-        # remove it again. An abandoned clone would sit in the lineage forever,
-        # with no DOI, and the lineage endpoints would advertise it.
-        #
-        # Only up to the point of no return, though. publish_deposition mints a
-        # permanent public DOI that nobody can withdraw, so once it has been
-        # called the clone is the only local trace of a real Zenodo record and
-        # deleting it would strand that record forever.
         new_dataset = self._clone_as_new_version(dataset, current_user, title=title, description=description)
         published = False
         new_deposition_id = None
+        created_from_scratch = False
         try:
             self._claim_sole_successor(dataset, new_dataset)
             self._attach_uvl_file(new_dataset, file_storage)
 
-            new_deposition_id = zenodo_service.create_new_version_draft(meta.deposition_id)
-            zenodo_service.delete_all_deposition_files(new_deposition_id)
+            try:
+                new_deposition_id = zenodo_service.create_new_version_draft(meta.deposition_id)
+            except Exception as exc:
+                if "404" not in str(exc):
+                    raise
+                logger.warning(
+                    "[ZENODO] Deposition %s not found (404); creating a new deposition for version %s",
+                    meta.deposition_id,
+                    new_dataset.dataset_version,
+                )
+                deposition_data = zenodo_service.create_new_deposition(
+                    new_dataset, anonymous=bool(meta.dataset_anonymous)
+                )
+                new_deposition_id = deposition_data["id"]
+                created_from_scratch = True
+
+            if not created_from_scratch:
+                zenodo_service.delete_all_deposition_files(new_deposition_id)
+
             zip_path = self.zip_dataset(new_dataset)
             try:
                 zenodo_service.upload_zip(new_dataset, new_deposition_id, zip_path)
@@ -674,12 +683,6 @@ class DataSetService(BaseService):
             )
             zenodo_service.update_draft_metadata(new_deposition_id, new_metadata)
 
-            # Committed before the irreversible call, not after it. The
-            # deposition id is the only handle that ties the local row to the
-            # Zenodo record, and everything between here and the DOI commit can
-            # fail. Writing it first means a crash at any point leaves a row
-            # that names the deposition, which is what makes reconciliation
-            # possible at all.
             new_dataset.ds_meta_data.deposition_id = new_deposition_id
             self.repository.session.commit()
 
@@ -700,17 +703,12 @@ class DataSetService(BaseService):
                 self._discard_unpublished_version(new_dataset)
             raise
 
-        # Same lineage, same concept DOI. Zenodo returns it on the new version
-        # too; the previous version's value is the fallback when it does not.
-        # Deliberately after the commit above and deliberately non-fatal: the
-        # DOI is already minted and stored, so nothing here may turn a
-        # successful publication into an error for the client.
         self.resolve_and_store_concept_doi(
             new_dataset,
             zenodo_service,
             new_deposition_id,
             fallback=dataset.get_concept_doi(),
-            propagate=True,
+            propagate=not created_from_scratch,
         )
         return new_dataset
 

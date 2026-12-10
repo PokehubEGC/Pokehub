@@ -609,10 +609,11 @@
         {% if dataset and dataset.ds_meta_data and dataset.ds_meta_data.authors %}
     {% for author in dataset.ds_meta_data.authors %}
     {
-        name: { { author.name | tojson } },
-        affiliation: { { author.affiliation | default ('', true) | tojson } },
-        orcid: { { author.orcid | default ('', true) | tojson } }
-    } {% if not loop.last %}, {% endif %}
+        name: {{ author.name | tojson }},
+        affiliation: {{ author.affiliation | default('', true) | tojson }},
+        orcid: {{ author.orcid | default('', true) | tojson }}
+    }
+    {% if not loop.last %}, {% endif %}
     {% endfor %}
     {% endif %}
         ];
