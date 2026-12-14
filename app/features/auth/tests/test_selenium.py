@@ -50,7 +50,7 @@ def test_login_and_check_element():
 
         try:
 
-            driver.find_element(By.XPATH, "//a[contains(., 'Explore more datasets')]")
+            driver.find_element(By.XPATH, "//a[contains(., 'Explore datasets')]")
             print("Test passed!")
 
         except NoSuchElementException:
